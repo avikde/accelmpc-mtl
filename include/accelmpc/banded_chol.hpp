@@ -2,7 +2,7 @@
 
 // Offline builder: assembles the ADMM KKT matrix and constraint matrix from the
 // linearized model, factors the KKT with MTL5 sparse Cholesky (natural order),
-// and extracts L and L^T into banded tables. Port of build_kkt_sparse,
+// and extracts L and L^T into float32 banded tables. Port of build_kkt_sparse,
 // build_full_constraint_matrix_sparse, and the sparse banded converters in
 // ADMM_FPGA/scripts/header_generator.py.
 //
@@ -37,12 +37,13 @@ struct MpcModel {
     double rho_ineq = 1.0;
 };
 
-template <typename Scalar, typename Cfg = MpcConfig<>>
+template <typename Cfg = MpcConfig<>>
 struct OfflineCache {
     std::size_t bandwidth;
-    mtl::mat::dense2D<Scalar> L_banded;     // n_var x bandwidth
-    mtl::mat::dense2D<Scalar> LT_banded;    // n_var x bandwidth
-    mtl::mat::compressed2D<double> A_full;  // n_constr x n_var
+    mtl::mat::dense2D<float> L_banded;        // n_var x bandwidth
+    mtl::mat::dense2D<float> LT_banded;       // n_var x bandwidth
+    mtl::mat::compressed2D<float> A_full;     // n_constr x n_var
+    mtl::mat::compressed2D<float> A_full_T;   // n_var x n_constr (transpose of A_full)
 };
 
 namespace detail {
@@ -96,16 +97,32 @@ void add_block(Triplets& t, std::size_t r0, std::size_t c0, const Mat<R, C>& blk
                 t[{r0 + r, c0 + c}] += blk[r][c];
 }
 
-inline mtl::mat::compressed2D<double> to_compressed(const Triplets& t,
-                                                    std::size_t rows,
-                                                    std::size_t cols) {
-    mtl::mat::compressed2D<double> M(rows, cols);
+template <typename Scalar = double>
+mtl::mat::compressed2D<Scalar> to_compressed(const Triplets& t,
+                                             std::size_t rows,
+                                             std::size_t cols) {
+    mtl::mat::compressed2D<Scalar> M(rows, cols);
     {
-        mtl::mat::inserter<mtl::mat::compressed2D<double>> ins(M);
+        mtl::mat::inserter<mtl::mat::compressed2D<Scalar>> ins(M);
         for (const auto& [rc, v] : t)
-            ins[rc.first][rc.second] << v;
+            ins[rc.first][rc.second] << static_cast<Scalar>(v);
     }
     return M;
+}
+
+template <typename Scalar>
+mtl::mat::compressed2D<Scalar> transpose_csr(const mtl::mat::compressed2D<Scalar>& A) {
+    mtl::mat::compressed2D<Scalar> AT(A.num_cols(), A.num_rows());
+    {
+        mtl::mat::inserter<mtl::mat::compressed2D<Scalar>> ins(AT);
+        const auto& starts = A.ref_major();
+        const auto& indices = A.ref_minor();
+        const auto& data = A.ref_data();
+        for (std::size_t r = 0; r < A.num_rows(); ++r)
+            for (std::size_t p = starts[r]; p < starts[r + 1]; ++p)
+                ins[indices[p]][r] << data[p];
+    }
+    return AT;
 }
 
 } // namespace detail
@@ -178,12 +195,12 @@ mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<Cfg>& model) {
         t[{xk + 1, xk + 1}] += rho_ineq;
     }
 
-    return to_compressed(t, Cfg::n_var, Cfg::n_var);
+    return to_compressed<double>(t, Cfg::n_var, Cfg::n_var);
 }
 
 // Rows: [initial condition; dynamics; input box (per stage); x/y box (k=1..N)].
 template <typename Cfg = MpcConfig<>>
-mtl::mat::compressed2D<double> assemble_constraints(const MpcModel<Cfg>& model) {
+mtl::mat::compressed2D<float> assemble_constraints(const MpcModel<Cfg>& model) {
     using namespace detail;
     constexpr std::size_t n = Cfg::nx;
     constexpr std::size_t m = Cfg::nu;
@@ -225,11 +242,11 @@ mtl::mat::compressed2D<double> assemble_constraints(const MpcModel<Cfg>& model) 
     if (row != Cfg::n_constr)
         throw std::logic_error("assemble_constraints: row count mismatch");
 
-    return to_compressed(t, Cfg::n_constr, Cfg::n_var);
+    return to_compressed<float>(t, Cfg::n_constr, Cfg::n_var);
 }
 
-template <typename Scalar, typename Cfg>
-OfflineCache<Scalar, Cfg> build_offline_cache(const MpcModel<Cfg>& model) {
+template <typename Cfg = MpcConfig<>>
+OfflineCache<Cfg> build_offline_cache(const MpcModel<Cfg>& model) {
     constexpr std::size_t n_var = Cfg::n_var;
 
     const auto kkt = assemble_kkt(model);
@@ -245,12 +262,12 @@ OfflineCache<Scalar, Cfg> build_offline_cache(const MpcModel<Cfg>& model) {
         for (std::size_t p = L.col_ptr[j]; p < L.col_ptr[j + 1]; ++p)
             bw = std::max(bw, L.row_ind[p] - j + 1);
 
-    mtl::mat::dense2D<Scalar> L_banded(n_var, bw);
-    mtl::mat::dense2D<Scalar> LT_banded(n_var, bw);
+    mtl::mat::dense2D<float> L_banded(n_var, bw);
+    mtl::mat::dense2D<float> LT_banded(n_var, bw);
     for (std::size_t i = 0; i < n_var; ++i)
         for (std::size_t c = 0; c < bw; ++c) {
-            L_banded(i, c) = Scalar(0);
-            LT_banded(i, c) = Scalar(0);
+            L_banded(i, c) = 0.0f;
+            LT_banded(i, c) = 0.0f;
         }
 
     for (std::size_t j = 0; j < n_var; ++j)
@@ -259,16 +276,19 @@ OfflineCache<Scalar, Cfg> build_offline_cache(const MpcModel<Cfg>& model) {
             const std::size_t k = r - j;
             const double v = L.values[p];
             if (k == 0) {
-                L_banded(r, bw - 1) = static_cast<Scalar>(1.0 / v);
-                LT_banded(j, 0) = static_cast<Scalar>(1.0 / v);
+                L_banded(r, bw - 1) = static_cast<float>(1.0 / v);
+                LT_banded(j, 0) = static_cast<float>(1.0 / v);
             } else {
-                L_banded(r, bw - 1 - k) = static_cast<Scalar>(v);
-                LT_banded(j, k) = static_cast<Scalar>(v);
+                L_banded(r, bw - 1 - k) = static_cast<float>(v);
+                LT_banded(j, k) = static_cast<float>(v);
             }
         }
 
-    return OfflineCache<Scalar, Cfg>{bw, std::move(L_banded), std::move(LT_banded),
-                                     assemble_constraints(model)};
+    auto A_full = assemble_constraints(model);
+    auto A_full_T = detail::transpose_csr(A_full);
+
+    return OfflineCache<Cfg>{bw, std::move(L_banded), std::move(LT_banded),
+                             std::move(A_full), std::move(A_full_T)};
 }
 
 } // namespace accelmpc
