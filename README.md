@@ -3,19 +3,15 @@ Minimal [AccelMPC](https://arxiv.org/html/2609.09380v2) implementation with [MTL
 
 ## Architecture
 
-```text
-accelmpc-mtl/
-├── CMakeLists.txt                # Project definition and MTL5 FetchContent
-├── include/accelmpc/
-│   ├── config.hpp                # Horizon H, state N=12, input M=4, derived sizes
-│   ├── banded_chol.hpp           # Offline KKT assembly & float32 banded Cholesky extractor
-│   ├── banded_trisolve.hpp       # Sliding-window O(bw * n_var) forward/backward substitution
-│   └── solver.hpp                # Allocation-free float32 sparse AdmmSolver<Config>
-└── tests/
-    ├── CMakeLists.txt
-    ├── test_banded_chol.cpp      # Verify KKT assembly, banded L/L^T extraction, and banded solve
-    └── test_solver.cpp           # Verify end-to-end ADMM convergence and control bounds
-```
+**Header Architecture (`include/accelmpc/`)**
+- `include/accelmpc/config.hpp`: Fixed problem dimensions (`MpcConfig<H, N, M>`).
+- `include/accelmpc/banded_chol.hpp`: Offline KKT assembly, MTL5 sparse Cholesky factorization, and extraction of `float32` banded factors (`L_banded`, `LT_banded`) alongside CSR sparse constraint matrices (`A_full`, `A_full_T`).
+- `include/accelmpc/banded_trisolve.hpp`: Allocation-free sliding-window `float32` forward and backward banded substitution (`banded_forward_solve`, `banded_backward_solve`, `banded_cholesky_solve`).
+- `include/accelmpc/solver.hpp`: Minimal `AdmmSolver<Cfg>` executing the full-sparse ADMM loop (`csr_matvec` with `A_full_T` and `A_full`, `banded_cholesky_solve`, box/equality clipping, and dual updates) with zero dynamic allocations during iterations.
+
+**Tests (`tests/`)**
+- `tests/test_banded_chol.cpp`: Verifies `float32` $L L^T = K$, `LT_banded` transpose layout, `banded_cholesky_solve`, and `A_full` / `A_full_T` structure.
+- `tests/test_solver.cpp`: Verifies end-to-end ADMM primal residual convergence, input box constraint satisfaction, and control response.
 
 ## Build and test
 
