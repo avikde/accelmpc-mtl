@@ -1,8 +1,9 @@
 #pragma once
 
-// Offline builder: assembles the ADMM KKT matrix and constraint matrix from the
-// linearized model, factors the KKT with MTL5 sparse Cholesky (natural order),
-// and extracts L and L^T into float32 banded tables. Port of build_kkt_sparse,
+// Offline builder: assembles the ADMM KKT matrix (P + M^T Sigma M) and stacked
+// constraint matrix M_full from the linearized model (A, B, Q, R), factors the
+// KKT with MTL5 sparse Cholesky (natural order), and extracts L and L^T into
+// float32 banded tables. Port of build_kkt_sparse,
 // build_full_constraint_matrix_sparse, and the sparse banded converters in
 // ADMM_FPGA/scripts/header_generator.py.
 //
@@ -27,23 +28,23 @@
 
 namespace accelmpc {
 
-template <typename Cfg = MpcConfig<>>
+template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4>
 struct MpcModel {
-    std::array<std::array<double, Cfg::nx>, Cfg::nx> A{};
-    std::array<std::array<double, Cfg::nu>, Cfg::nx> B{};
-    std::array<double, Cfg::nx> q_diag{};
-    std::array<double, Cfg::nu> r_diag{};
+    std::array<std::array<double, nx>, nx> A{};
+    std::array<std::array<double, nu>, nx> B{};
+    std::array<double, nx> q_diag{};
+    std::array<double, nu> r_diag{};
     double rho_eq = 1.0;
     double rho_ineq = 1.0;
 };
 
-template <typename Cfg = MpcConfig<>>
+template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4>
 struct OfflineCache {
     std::size_t bandwidth;
-    mtl::mat::dense2D<float> L_banded;        // n_var x bandwidth
-    mtl::mat::dense2D<float> LT_banded;       // n_var x bandwidth
-    mtl::mat::compressed2D<float> A_full;     // n_constr x n_var
-    mtl::mat::compressed2D<float> A_full_T;   // n_var x n_constr (transpose of A_full)
+    mtl::mat::dense2D<float> L_banded;      // n_var x bandwidth
+    mtl::mat::dense2D<float> LT_banded;     // n_var x bandwidth
+    mtl::mat::compressed2D<float> M_full;   // n_constr x n_var (stacked constraint matrix M)
+    mtl::mat::compressed2D<float> MT_full;  // n_var x n_constr (M^T)
 };
 
 namespace detail {
@@ -127,15 +128,13 @@ mtl::mat::compressed2D<Scalar> transpose_csr(const mtl::mat::compressed2D<Scalar
 
 } // namespace detail
 
-// Interleaved variable layout z = [x0, u0, x1, u1, ..., xN], stage size nx+nu.
-// KKT = P + rho_eq * (dynamics)^T (dynamics) + rho_ineq * (box rows)^T (box rows).
-template <typename Cfg = MpcConfig<>>
-mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<Cfg>& model) {
+// Interleaved variable layout [x_0, u_0, x_1, u_1, ..., x_{nh}], stage_size = nx + nu.
+// KKT = P + M^T Sigma M = P + rho_eq * M_eq^T M_eq + rho_ineq * M_ineq^T M_ineq.
+template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4>
+mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<nh, nx, nu>& model) {
     using namespace detail;
-    constexpr std::size_t n = Cfg::nx;
-    constexpr std::size_t m = Cfg::nu;
-    constexpr std::size_t H = Cfg::horizon;
-    constexpr std::size_t s = n + m;
+    using Cfg = MpcConfig<nh, nx, nu>;
+    constexpr std::size_t s = Cfg::stage_size;
     const double rho_eq = model.rho_eq;
     const double rho_ineq = model.rho_ineq;
 
@@ -147,25 +146,25 @@ mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<Cfg>& model) {
     const auto aTb = multiply(At, B);
     const auto bTa = multiply(Bt, A);
     const auto bTb = multiply(Bt, B);
-    const auto I = identity<n>();
+    const auto I = identity<nx>();
 
     Triplets t;
 
-    // P: block diagonal Q, R, Q, R, ..., Q (terminal Q at x_N).
-    for (std::size_t k = 0; k <= H; ++k)
-        for (std::size_t i = 0; i < n; ++i)
+    // P: block diagonal Q, R, Q, R, ..., Q (terminal Q at x_{nh}).
+    for (std::size_t k = 0; k <= nh; ++k)
+        for (std::size_t i = 0; i < nx; ++i)
             t[{k * s + i, k * s + i}] += model.q_diag[i];
-    for (std::size_t k = 0; k < H; ++k)
-        for (std::size_t j = 0; j < m; ++j)
-            t[{k * s + n + j, k * s + n + j}] += model.r_diag[j];
+    for (std::size_t k = 0; k < nh; ++k)
+        for (std::size_t j = 0; j < nu; ++j)
+            t[{k * s + nx + j, k * s + nx + j}] += model.r_diag[j];
 
-    // Initial condition x0 = x_init.
+    // Initial condition x_0 = x_init.
     add_block(t, 0, 0, scaled(I, rho_eq));
 
     // Dynamics x_{k+1} - A x_k - B u_k = 0.
-    for (std::size_t k = 0; k < H; ++k) {
+    for (std::size_t k = 0; k < nh; ++k) {
         const std::size_t xk = k * s;
-        const std::size_t uk = xk + n;
+        const std::size_t uk = xk + nx;
         const std::size_t xk1 = xk + s;
 
         add_block(t, xk, xk, scaled(aTa, rho_eq));
@@ -182,14 +181,14 @@ mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<Cfg>& model) {
     }
 
     // Input box rows.
-    for (std::size_t k = 0; k < H; ++k) {
-        const std::size_t uk = k * s + n;
-        for (std::size_t j = 0; j < m; ++j)
+    for (std::size_t k = 0; k < nh; ++k) {
+        const std::size_t uk = k * s + nx;
+        for (std::size_t j = 0; j < nu; ++j)
             t[{uk + j, uk + j}] += rho_ineq;
     }
 
-    // State box rows (x and y) for k = 1..N.
-    for (std::size_t k = 1; k <= H; ++k) {
+    // State box rows (x and y) for k = 1..nh.
+    for (std::size_t k = 1; k <= nh; ++k) {
         const std::size_t xk = k * s;
         t[{xk, xk}] += rho_ineq;
         t[{xk + 1, xk + 1}] += rho_ineq;
@@ -198,26 +197,25 @@ mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<Cfg>& model) {
     return to_compressed<double>(t, Cfg::n_var, Cfg::n_var);
 }
 
-// Rows: [initial condition; dynamics; input box (per stage); x/y box (k=1..N)].
-template <typename Cfg = MpcConfig<>>
-mtl::mat::compressed2D<float> assemble_constraints(const MpcModel<Cfg>& model) {
+// Builds stacked constraint matrix M_full = [M_eq; M_ineq].
+// Rows: [initial condition; dynamics; input box (per stage); x/y box (k=1..nh)].
+template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4>
+mtl::mat::compressed2D<float> assemble_constraints(const MpcModel<nh, nx, nu>& model) {
     using namespace detail;
-    constexpr std::size_t n = Cfg::nx;
-    constexpr std::size_t m = Cfg::nu;
-    constexpr std::size_t H = Cfg::horizon;
-    constexpr std::size_t s = n + m;
+    using Cfg = MpcConfig<nh, nx, nu>;
+    constexpr std::size_t s = Cfg::stage_size;
 
-    const auto I = identity<n>();
+    const auto I = identity<nx>();
     const auto neg_A = scaled(model.A, -1.0);
     const auto neg_B = scaled(model.B, -1.0);
 
     Triplets t;
 
     add_block(t, 0, 0, I);
-    for (std::size_t k = 0; k < H; ++k) {
-        const std::size_t r0 = (k + 1) * n;
+    for (std::size_t k = 0; k < nh; ++k) {
+        const std::size_t r0 = (k + 1) * nx;
         const std::size_t xk = k * s;
-        const std::size_t uk = xk + n;
+        const std::size_t uk = xk + nx;
         const std::size_t xk1 = xk + s;
         add_block(t, r0, xk1, I);
         add_block(t, r0, xk, neg_A);
@@ -225,13 +223,13 @@ mtl::mat::compressed2D<float> assemble_constraints(const MpcModel<Cfg>& model) {
     }
 
     std::size_t row = Cfg::n_eq;
-    for (std::size_t k = 0; k < H; ++k) {
-        const std::size_t uk = k * s + n;
-        for (std::size_t j = 0; j < m; ++j)
+    for (std::size_t k = 0; k < nh; ++k) {
+        const std::size_t uk = k * s + nx;
+        for (std::size_t j = 0; j < nu; ++j)
             t[{row + j, uk + j}] += 1.0;
-        row += m;
+        row += nu;
     }
-    for (std::size_t k = 1; k <= H; ++k) {
+    for (std::size_t k = 1; k <= nh; ++k) {
         const std::size_t xk = k * s;
         t[{row, xk}] += 1.0;
         ++row;
@@ -245,8 +243,9 @@ mtl::mat::compressed2D<float> assemble_constraints(const MpcModel<Cfg>& model) {
     return to_compressed<float>(t, Cfg::n_constr, Cfg::n_var);
 }
 
-template <typename Cfg = MpcConfig<>>
-OfflineCache<Cfg> build_offline_cache(const MpcModel<Cfg>& model) {
+template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4>
+OfflineCache<nh, nx, nu> build_offline_cache(const MpcModel<nh, nx, nu>& model) {
+    using Cfg = MpcConfig<nh, nx, nu>;
     constexpr std::size_t n_var = Cfg::n_var;
 
     const auto kkt = assemble_kkt(model);
@@ -284,11 +283,11 @@ OfflineCache<Cfg> build_offline_cache(const MpcModel<Cfg>& model) {
             }
         }
 
-    auto A_full = assemble_constraints(model);
-    auto A_full_T = detail::transpose_csr(A_full);
+    auto M_full = assemble_constraints(model);
+    auto MT_full = detail::transpose_csr(M_full);
 
-    return OfflineCache<Cfg>{bw, std::move(L_banded), std::move(LT_banded),
-                             std::move(A_full), std::move(A_full_T)};
+    return OfflineCache<nh, nx, nu>{bw, std::move(L_banded), std::move(LT_banded),
+                                    std::move(M_full), std::move(MT_full)};
 }
 
 } // namespace accelmpc

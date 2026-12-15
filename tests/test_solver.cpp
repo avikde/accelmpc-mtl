@@ -1,5 +1,5 @@
 // End-to-end ADMM solver test for accelmpc/solver.hpp.
-// Verifies primal and dual residual convergence and closed-loop tracking.
+// Verifies primal residual |M z - w| convergence and closed-loop control bounds.
 
 #include <algorithm>
 #include <array>
@@ -12,8 +12,8 @@
 namespace {
 
 using Cfg = accelmpc::MpcConfig<>;
-constexpr std::size_t n = Cfg::nx;
-constexpr std::size_t m = Cfg::nu;
+constexpr std::size_t nx = 12;
+constexpr std::size_t nu = 4;
 
 int failures = 0;
 
@@ -22,10 +22,10 @@ void check(bool ok, const char* what) {
     if (!ok) ++failures;
 }
 
-accelmpc::MpcModel<Cfg> make_quad_model() {
-    accelmpc::MpcModel<Cfg> model{};
+accelmpc::MpcModel<> make_quad_model() {
+    accelmpc::MpcModel<> model{};
     const double dt = 0.05;
-    for (std::size_t i = 0; i < n; ++i)
+    for (std::size_t i = 0; i < nx; ++i)
         model.A[i][i] = 1.0;
     // Position integrates velocity: x, y, z (0..2) <- vx, vy, vz (6..8)
     model.A[0][6] = dt;
@@ -57,30 +57,30 @@ accelmpc::MpcModel<Cfg> make_quad_model() {
 int main() {
     const auto model = make_quad_model();
     const auto cache = accelmpc::build_offline_cache(model);
-    accelmpc::AdmmSolver<Cfg> solver(model, cache);
+    accelmpc::AdmmSolver<> solver(model, cache);
 
     solver.set_input_bounds({-5.0f, -5.0f, -5.0f, -5.0f},
                             {5.0f, 5.0f, 5.0f, 5.0f});
     solver.set_xy_bounds(-2.0f, 2.0f);
 
-    std::array<float, n> x0{};
+    std::array<float, nx> x0{};
     x0[0] = 0.8f;   // x offset
     x0[1] = -0.6f;  // y offset
     x0[2] = -0.5f;  // z offset
 
-    std::array<float, n> x_ref{};
-    std::array<float, m> u_ref{};
+    std::array<float, nx> x_ref{};
+    std::array<float, nu> u_ref{};
 
     solver.solve(x0, x_ref, u_ref, 10);
     float max_primal_res_10 = 0.0f;
     for (std::size_t i = 0; i < Cfg::n_constr; ++i)
-        max_primal_res_10 = std::max(max_primal_res_10, std::fabs(solver.ax()[i] - solver.z()[i]));
+        max_primal_res_10 = std::max(max_primal_res_10, std::fabs(solver.mz()[i] - solver.w()[i]));
 
     solver.solve(x0, x_ref, u_ref, 300);
     float max_primal_res = 0.0f;
     for (std::size_t i = 0; i < Cfg::n_constr; ++i)
-        max_primal_res = std::max(max_primal_res, std::fabs(solver.ax()[i] - solver.z()[i]));
-    std::printf("    max |Ax - z| (10 iters) = %.3e, (310 iters) = %.3e\n",
+        max_primal_res = std::max(max_primal_res, std::fabs(solver.mz()[i] - solver.w()[i]));
+    std::printf("    max |Mz - w| (10 iters) = %.3e, (310 iters) = %.3e\n",
                 static_cast<double>(max_primal_res_10), static_cast<double>(max_primal_res));
     check(max_primal_res < max_primal_res_10 && max_primal_res < 1e-2f,
           "ADMM primal residual converges");
@@ -88,7 +88,7 @@ int main() {
     // 2. Box constraints on u_0 are respected.
     const auto u0 = solver.first_control();
     bool bounds_ok = true;
-    for (std::size_t j = 0; j < m; ++j)
+    for (std::size_t j = 0; j < nu; ++j)
         bounds_ok = bounds_ok && (u0[j] >= -5.01f && u0[j] <= 5.01f);
     check(bounds_ok, "first control u0 respects input bounds");
 

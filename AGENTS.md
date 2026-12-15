@@ -4,14 +4,14 @@ This is a minimal implementation of [AccelMPC](https://arxiv.org/html/2609.09380
 
 - Inner ADMM iteration kernels (`banded_trisolve` and sparse matrix-vector multiply) are free of dynamic memory allocation and operate on `float` (`float32`).
 - **MTL5** manages the offline sparse Cholesky factorization (`compressed2D`, `sparse_cholesky`) and `dense2D` banded factor storage.
-- Online ADMM uses the **full sparse** constraint matrix mapping (`A_full` and `A_full_T` in CSR format).
+- Online ADMM uses the **full sparse** constraint matrix mapping (`M_full` and `MT_full` in CSR format).
 
 ```text
 accelmpc-mtl/
 ├── CMakeLists.txt                # Project definition and MTL5 FetchContent
 ├── include/accelmpc/
-│   ├── config.hpp                # Horizon H, state N=12, input M=4, derived sizes
-│   ├── banded_chol.hpp           # Offline KKT assembly & float32 banded Cholesky extractor
+│   ├── config.hpp                # Dimensions nh=27, nx=12, nu=4, stage_size=nx+nu, derived sizes
+│   ├── banded_chol.hpp           # Offline KKT assembly & float32 banded Cholesky extractor (M_full, MT_full)
 │   ├── banded_trisolve.hpp       # Sliding-window O(bw * n_var) forward/backward substitution
 │   └── solver.hpp                # Minimal float32 sparse AdmmSolver<Config>
 └── tests/
