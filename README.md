@@ -38,6 +38,7 @@ Or run the test binaries directly:
 ## Future Steps
 - **Precision optimization:** Integrate Stillwater Universal (`fixpnt`, `posit`, `cfloat`, `quire`) and Vitis HLS `ap_fixed` to sweep reduced-precision representations and find the minimum bit-width that maintains closed-loop flight stability.
 - **Staged operator mapping:** Add the AccelMPC `staged` $(A, B)$ operator implementation alongside the full sparse matrix version to reduce memory footprint for resource-constrained FPGA targets.
+- Review [zero-copy views](https://stillwater-sc.github.io/mtl5/examples/zero-copy-overlay/) for these
 
 ## References
 - [AccelMPC](https://a2r-lab.org/publication/accelmpc/)
