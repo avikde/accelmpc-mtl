@@ -1,0 +1,7 @@
+CompileFlags:
+  Add:
+    - -std=c++20
+    - -Iinclude
+    - -Ibuild/_deps/mtl5-src/include
+    - -Ibuild/_deps/mtl5-build/include
+  CompilationDatabase: build
