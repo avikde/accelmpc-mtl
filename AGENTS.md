@@ -1,4 +1,6 @@
 
+This is an implementation of [AccelMPC](https://arxiv.org/html/2609.09380v2) with [MTL](https://stillwater-sc.github.io/mtl5/).
+
 ## Architecture
 
 General principle:
