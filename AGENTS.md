@@ -2,8 +2,8 @@ This is a minimal implementation of [AccelMPC](https://arxiv.org/html/2609.09380
 
 ## Architecture
 
-- Inner ADMM iteration kernels (`banded_trisolve` and sparse matrix-vector multiply) are free of dynamic memory allocation and operate on `float` (`float32`).
-- **MTL5** manages the offline sparse Cholesky factorization (`compressed2D`, `sparse_cholesky`) and `dense2D` banded factor storage.
+- Inner ADMM iteration kernels (`banded_trisolve` and MTL5 `mult` on stack-allocated `dense_vector`s) are free of dynamic memory allocation and operate on `float` (`float32`).
+- **MTL5** manages the offline sparse matrix assembly (`inserter` with `update_plus`), sparse matrix-matrix multiplication (`spgemm` for $M^T \Sigma M$), sparse Cholesky factorization (`compressed2D`, `sparse_cholesky`), `dense2D` banded factor storage, and online sparse `mult`.
 - Online ADMM uses the **full sparse** constraint matrix mapping (`M_full` and `MT_full` in CSR format).
 
 ```text
@@ -11,9 +11,9 @@ accelmpc-mtl/
 ├── CMakeLists.txt                # Project definition and MTL5 FetchContent
 ├── include/accelmpc/
 │   ├── config.hpp                # Dimensions nh=27, nx=12, nu=4, stage_size=nx+nu, derived sizes
-│   ├── banded_chol.hpp           # Offline KKT assembly & float32 banded Cholesky extractor (M_full, MT_full)
+│   ├── banded_chol.hpp           # Offline KKT assembly (spgemm) & float32 banded Cholesky extractor
 │   ├── banded_trisolve.hpp       # Sliding-window O(bw * n_var) forward/backward substitution
-│   └── solver.hpp                # Minimal float32 sparse AdmmSolver<Config>
+│   └── solver.hpp                # Minimal float32 sparse AdmmSolver<nh, nx, nu>
 └── tests/
     ├── CMakeLists.txt
     ├── test_banded_chol.cpp      # Verify KKT assembly, banded L/L^T extraction, and banded solve

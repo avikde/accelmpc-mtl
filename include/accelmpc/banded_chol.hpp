@@ -1,11 +1,9 @@
 #pragma once
 
-// Offline builder: assembles the ADMM KKT matrix (P + M^T Sigma M) and stacked
-// constraint matrix M_full from the linearized model (A, B, Q, R), factors the
-// KKT with MTL5 sparse Cholesky (natural order), and extracts L and L^T into
-// float32 banded tables. Port of build_kkt_sparse,
-// build_full_constraint_matrix_sparse, and the sparse banded converters in
-// ADMM_FPGA/scripts/header_generator.py.
+// Offline builder: assembles the stacked constraint matrix M_full and ADMM KKT
+// matrix (K = P + M^T Sigma M) from the linearized model (A, B, Q, R), factors
+// the KKT with MTL5 sparse Cholesky (natural order), and extracts L and L^T
+// into float32 banded tables.
 //
 // Banded layout (row i of L holds columns i-bw+1 .. i):
 //   L_banded(i, bw-1-k)  = L(i, i-k),  k = 0..bw-1, so column bw-1 is the diagonal
@@ -15,13 +13,13 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <map>
 #include <stdexcept>
 #include <utility>
 
 #include <mtl/mat/compressed2D.hpp>
 #include <mtl/mat/dense2D.hpp>
 #include <mtl/mat/inserter.hpp>
+#include <mtl/operation/spgemm.hpp>
 #include <mtl/sparse/factorization/sparse_cholesky.hpp>
 
 #include "accelmpc/config.hpp"
@@ -47,200 +45,99 @@ struct OfflineCache {
     mtl::mat::compressed2D<float> MT_full;  // n_var x n_constr (M^T)
 };
 
-namespace detail {
+// Builds stacked constraint matrix M = [M_eq; M_ineq].
+// Rows: [initial condition; dynamics; input box (per stage); x/y box (k=1..nh)].
+template <typename Scalar = float, std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4>
+mtl::mat::compressed2D<Scalar> assemble_constraints(const MpcModel<nh, nx, nu>& model) {
+    using Cfg = MpcConfig<nh, nx, nu>;
+    constexpr std::size_t s = Cfg::stage_size;
 
-template <std::size_t R, std::size_t C>
-using Mat = std::array<std::array<double, C>, R>;
-
-template <std::size_t R, std::size_t C>
-Mat<C, R> transpose(const Mat<R, C>& a) {
-    Mat<C, R> t{};
-    for (std::size_t i = 0; i < R; ++i)
-        for (std::size_t j = 0; j < C; ++j)
-            t[j][i] = a[i][j];
-    return t;
-}
-
-template <std::size_t R, std::size_t K, std::size_t C>
-Mat<R, C> multiply(const Mat<R, K>& a, const Mat<K, C>& b) {
-    Mat<R, C> p{};
-    for (std::size_t i = 0; i < R; ++i)
-        for (std::size_t k = 0; k < K; ++k)
-            for (std::size_t j = 0; j < C; ++j)
-                p[i][j] += a[i][k] * b[k][j];
-    return p;
-}
-
-template <std::size_t R, std::size_t C>
-Mat<R, C> scaled(const Mat<R, C>& a, double s) {
-    Mat<R, C> p{};
-    for (std::size_t i = 0; i < R; ++i)
-        for (std::size_t j = 0; j < C; ++j)
-            p[i][j] = s * a[i][j];
-    return p;
-}
-
-template <std::size_t N>
-Mat<N, N> identity() {
-    Mat<N, N> I{};
-    for (std::size_t i = 0; i < N; ++i)
-        I[i][i] = 1.0;
-    return I;
-}
-
-using Triplets = std::map<std::pair<std::size_t, std::size_t>, double>;
-
-template <std::size_t R, std::size_t C>
-void add_block(Triplets& t, std::size_t r0, std::size_t c0, const Mat<R, C>& blk) {
-    for (std::size_t r = 0; r < R; ++r)
-        for (std::size_t c = 0; c < C; ++c)
-            if (blk[r][c] != 0.0)
-                t[{r0 + r, c0 + c}] += blk[r][c];
-}
-
-template <typename Scalar = double>
-mtl::mat::compressed2D<Scalar> to_compressed(const Triplets& t,
-                                             std::size_t rows,
-                                             std::size_t cols) {
-    mtl::mat::compressed2D<Scalar> M(rows, cols);
+    mtl::mat::compressed2D<Scalar> M(Cfg::n_constr, Cfg::n_var);
     {
-        mtl::mat::inserter<mtl::mat::compressed2D<Scalar>> ins(M);
-        for (const auto& [rc, v] : t)
-            ins[rc.first][rc.second] << static_cast<Scalar>(v);
+        mtl::mat::inserter<mtl::mat::compressed2D<Scalar>, mtl::mat::update_plus<Scalar>> ins(M, s + 1);
+
+        // Initial condition x_0 = x_init.
+        for (std::size_t i = 0; i < nx; ++i)
+            ins[i][i] << Scalar(1);
+
+        // Dynamics x_{k+1} - A x_k - B u_k = 0.
+        for (std::size_t k = 0; k < nh; ++k) {
+            const std::size_t r0 = (k + 1) * nx;
+            const std::size_t xk = k * s;
+            const std::size_t uk = xk + nx;
+            const std::size_t xk1 = xk + s;
+            for (std::size_t i = 0; i < nx; ++i) {
+                ins[r0 + i][xk1 + i] << Scalar(1);
+                for (std::size_t j = 0; j < nx; ++j)
+                    if (model.A[i][j] != 0.0)
+                        ins[r0 + i][xk + j] << static_cast<Scalar>(-model.A[i][j]);
+                for (std::size_t j = 0; j < nu; ++j)
+                    if (model.B[i][j] != 0.0)
+                        ins[r0 + i][uk + j] << static_cast<Scalar>(-model.B[i][j]);
+            }
+        }
+
+        // Input box rows and state (x, y) box rows.
+        std::size_t row = Cfg::n_eq;
+        for (std::size_t k = 0; k < nh; ++k) {
+            const std::size_t uk = k * s + nx;
+            for (std::size_t j = 0; j < nu; ++j)
+                ins[row + j][uk + j] << Scalar(1);
+            row += nu;
+        }
+        for (std::size_t k = 1; k <= nh; ++k) {
+            const std::size_t xk = k * s;
+            ins[row++][xk] << Scalar(1);
+            ins[row++][xk + 1] << Scalar(1);
+        }
     }
     return M;
 }
-
-template <typename Scalar>
-mtl::mat::compressed2D<Scalar> transpose_csr(const mtl::mat::compressed2D<Scalar>& A) {
-    mtl::mat::compressed2D<Scalar> AT(A.num_cols(), A.num_rows());
-    {
-        mtl::mat::inserter<mtl::mat::compressed2D<Scalar>> ins(AT);
-        const auto& starts = A.ref_major();
-        const auto& indices = A.ref_minor();
-        const auto& data = A.ref_data();
-        for (std::size_t r = 0; r < A.num_rows(); ++r)
-            for (std::size_t p = starts[r]; p < starts[r + 1]; ++p)
-                ins[indices[p]][r] << data[p];
-    }
-    return AT;
-}
-
-} // namespace detail
 
 // Interleaved variable layout [x_0, u_0, x_1, u_1, ..., x_{nh}], stage_size = nx + nu.
 // KKT = P + M^T Sigma M = P + rho_eq * M_eq^T M_eq + rho_ineq * M_ineq^T M_ineq.
 template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4>
 mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<nh, nx, nu>& model) {
-    using namespace detail;
-    using Cfg = MpcConfig<nh, nx, nu>;
-    constexpr std::size_t s = Cfg::stage_size;
-    const double rho_eq = model.rho_eq;
-    const double rho_ineq = model.rho_ineq;
-
-    const auto& A = model.A;
-    const auto& B = model.B;
-    const auto At = transpose(A);
-    const auto Bt = transpose(B);
-    const auto aTa = multiply(At, A);
-    const auto aTb = multiply(At, B);
-    const auto bTa = multiply(Bt, A);
-    const auto bTb = multiply(Bt, B);
-    const auto I = identity<nx>();
-
-    Triplets t;
-
-    // P: block diagonal Q, R, Q, R, ..., Q (terminal Q at x_{nh}).
-    for (std::size_t k = 0; k <= nh; ++k)
-        for (std::size_t i = 0; i < nx; ++i)
-            t[{k * s + i, k * s + i}] += model.q_diag[i];
-    for (std::size_t k = 0; k < nh; ++k)
-        for (std::size_t j = 0; j < nu; ++j)
-            t[{k * s + nx + j, k * s + nx + j}] += model.r_diag[j];
-
-    // Initial condition x_0 = x_init.
-    add_block(t, 0, 0, scaled(I, rho_eq));
-
-    // Dynamics x_{k+1} - A x_k - B u_k = 0.
-    for (std::size_t k = 0; k < nh; ++k) {
-        const std::size_t xk = k * s;
-        const std::size_t uk = xk + nx;
-        const std::size_t xk1 = xk + s;
-
-        add_block(t, xk, xk, scaled(aTa, rho_eq));
-        add_block(t, xk, uk, scaled(aTb, rho_eq));
-        add_block(t, xk, xk1, scaled(At, -rho_eq));
-
-        add_block(t, uk, xk, scaled(bTa, rho_eq));
-        add_block(t, uk, uk, scaled(bTb, rho_eq));
-        add_block(t, uk, xk1, scaled(Bt, -rho_eq));
-
-        add_block(t, xk1, xk, scaled(A, -rho_eq));
-        add_block(t, xk1, uk, scaled(B, -rho_eq));
-        add_block(t, xk1, xk1, scaled(I, rho_eq));
-    }
-
-    // Input box rows.
-    for (std::size_t k = 0; k < nh; ++k) {
-        const std::size_t uk = k * s + nx;
-        for (std::size_t j = 0; j < nu; ++j)
-            t[{uk + j, uk + j}] += rho_ineq;
-    }
-
-    // State box rows (x and y) for k = 1..nh.
-    for (std::size_t k = 1; k <= nh; ++k) {
-        const std::size_t xk = k * s;
-        t[{xk, xk}] += rho_ineq;
-        t[{xk + 1, xk + 1}] += rho_ineq;
-    }
-
-    return to_compressed<double>(t, Cfg::n_var, Cfg::n_var);
-}
-
-// Builds stacked constraint matrix M_full = [M_eq; M_ineq].
-// Rows: [initial condition; dynamics; input box (per stage); x/y box (k=1..nh)].
-template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4>
-mtl::mat::compressed2D<float> assemble_constraints(const MpcModel<nh, nx, nu>& model) {
-    using namespace detail;
     using Cfg = MpcConfig<nh, nx, nu>;
     constexpr std::size_t s = Cfg::stage_size;
 
-    const auto I = identity<nx>();
-    const auto neg_A = scaled(model.A, -1.0);
-    const auto neg_B = scaled(model.B, -1.0);
+    const auto M = assemble_constraints<double>(model);
+    const auto m_csc = mtl::sparse::util::crs_to_csc(M);
+    const mtl::mat::compressed2D<double> MT(
+        m_csc.ncols, m_csc.nrows, m_csc.nnz(),
+        m_csc.col_ptr.data(), m_csc.row_ind.data(), m_csc.values.data());
 
-    Triplets t;
-
-    add_block(t, 0, 0, I);
-    for (std::size_t k = 0; k < nh; ++k) {
-        const std::size_t r0 = (k + 1) * nx;
-        const std::size_t xk = k * s;
-        const std::size_t uk = xk + nx;
-        const std::size_t xk1 = xk + s;
-        add_block(t, r0, xk1, I);
-        add_block(t, r0, xk, neg_A);
-        add_block(t, r0, uk, neg_B);
+    // Form Sigma * M by scaling equality rows by rho_eq and inequality rows by rho_ineq.
+    auto SigmaM = M;
+    const auto& starts = SigmaM.ref_major();
+    auto& data = SigmaM.ref_data();
+    for (std::size_t r = 0; r < Cfg::n_constr; ++r) {
+        const double rho = (r < Cfg::n_eq) ? model.rho_eq : model.rho_ineq;
+        for (std::size_t p = starts[r]; p < starts[r + 1]; ++p)
+            data[p] *= rho;
     }
 
-    std::size_t row = Cfg::n_eq;
-    for (std::size_t k = 0; k < nh; ++k) {
-        const std::size_t uk = k * s + nx;
-        for (std::size_t j = 0; j < nu; ++j)
-            t[{row + j, uk + j}] += 1.0;
-        row += nu;
-    }
-    for (std::size_t k = 1; k <= nh; ++k) {
-        const std::size_t xk = k * s;
-        t[{row, xk}] += 1.0;
-        ++row;
-        t[{row, xk + 1}] += 1.0;
-        ++row;
-    }
+    // M^T * (Sigma * M) via MTL5 Gustavson SpGEMM, then add diagonal cost P.
+    const auto MTSigmaM = mtl::spgemm(MT, SigmaM);
 
-    if (row != Cfg::n_constr)
-        throw std::logic_error("assemble_constraints: row count mismatch");
+    mtl::mat::compressed2D<double> K(Cfg::n_var, Cfg::n_var);
+    {
+        mtl::mat::inserter<mtl::mat::compressed2D<double>, mtl::mat::update_plus<double>> ins(K, 3 * s);
+        const auto& k_starts = MTSigmaM.ref_major();
+        const auto& k_idx = MTSigmaM.ref_minor();
+        const auto& k_data = MTSigmaM.ref_data();
+        for (std::size_t r = 0; r < Cfg::n_var; ++r)
+            for (std::size_t p = k_starts[r]; p < k_starts[r + 1]; ++p)
+                ins[r][k_idx[p]] << k_data[p];
 
-    return to_compressed<float>(t, Cfg::n_constr, Cfg::n_var);
+        for (std::size_t k = 0; k <= nh; ++k)
+            for (std::size_t i = 0; i < nx; ++i)
+                ins[k * s + i][k * s + i] << model.q_diag[i];
+        for (std::size_t k = 0; k < nh; ++k)
+            for (std::size_t j = 0; j < nu; ++j)
+                ins[k * s + nx + j][k * s + nx + j] << model.r_diag[j];
+    }
+    return K;
 }
 
 template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4>
@@ -283,8 +180,11 @@ OfflineCache<nh, nx, nu> build_offline_cache(const MpcModel<nh, nx, nu>& model) 
             }
         }
 
-    auto M_full = assemble_constraints(model);
-    auto MT_full = detail::transpose_csr(M_full);
+    auto M_full = assemble_constraints<float>(model);
+    const auto m_csc = mtl::sparse::util::crs_to_csc(M_full);
+    mtl::mat::compressed2D<float> MT_full(
+        m_csc.ncols, m_csc.nrows, m_csc.nnz(),
+        m_csc.col_ptr.data(), m_csc.row_ind.data(), m_csc.values.data());
 
     return OfflineCache<nh, nx, nu>{bw, std::move(L_banded), std::move(LT_banded),
                                     std::move(M_full), std::move(MT_full)};
