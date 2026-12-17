@@ -6,6 +6,11 @@ This is a minimal implementation of [AccelMPC](https://arxiv.org/html/2609.09380
 - **MTL5** manages the offline sparse matrix assembly (`inserter` with `update_plus`), sparse matrix-matrix multiplication (`spgemm` for $M^T \Sigma M$), sparse Cholesky factorization (`compressed2D`, `sparse_cholesky`), `dense2D` banded factor storage, and online sparse `mult`.
 - Online ADMM uses the **full sparse** constraint matrix mapping (`M_full` and `MT_full` in CSR format).
 
+## Code Style
+
+- All C++ code must be formatted with `.clang-format` at the repository root. Run `clang-format -i` on any new or modified `.hpp` and `.cpp` files before finishing a change.
+- Do not reformat unrelated code or files you did not otherwise touch.
+
 ```text
 accelmpc-mtl/
 ├── CMakeLists.txt                # Project definition and MTL5 FetchContent
