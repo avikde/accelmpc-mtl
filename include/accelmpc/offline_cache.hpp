@@ -115,8 +115,7 @@ mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<nh, nx, nu>& model) {
 		for (std::size_t p = starts[r]; p < starts[r + 1]; ++p) data[p] *= rho;
 	}
 
-	// M^T * (Sigma * M) via MTL5 Gustavson SpGEMM
-	// Note that SpGEMM in MTL5 does not support a sum
+	// M^T * (Sigma * M) via MTL5 Gustavson SpGEMM (matmult only, no sum)
 	const auto MTSigmaM = mtl::spgemm(MT, SigmaM);
 
 	// add diagonal cost P by constructing a new sparse matrix with an inserter
@@ -157,18 +156,19 @@ OfflineCache<nh, nx, nu> build_offline_cache(const MpcModel<nh, nx, nu>& model) 
 
 	if (L.nrows != n_var || L.ncols != n_var) throw std::logic_error("build_offline_cache: factor dimension mismatch");
 
+	// Calculate bandwidth of L
+	// For each nonzero L(r, j), r - j is how far that entry sits below the diagonal
+	// The loop finds the largest such distance and adds 1
 	std::size_t bw = 1;
 	for (std::size_t j = 0; j < n_var; ++j)
 		for (std::size_t p = L.col_ptr[j]; p < L.col_ptr[j + 1]; ++p) bw = std::max(bw, L.row_ind[p] - j + 1);
 
+	// Dense matrices to store the nonzeros
 	mtl::mat::dense2D<float> L_banded(n_var, bw);
 	mtl::mat::dense2D<float> LT_banded(n_var, bw);
-	for (std::size_t i = 0; i < n_var; ++i)
-		for (std::size_t c = 0; c < bw; ++c) {
-			L_banded(i, c) = 0.0f;
-			LT_banded(i, c) = 0.0f;
-		}
+	// MTL value-initializes to 0
 
+	// Convert
 	for (std::size_t j = 0; j < n_var; ++j)
 		for (std::size_t p = L.col_ptr[j]; p < L.col_ptr[j + 1]; ++p) {
 			const std::size_t r = L.row_ind[p];
