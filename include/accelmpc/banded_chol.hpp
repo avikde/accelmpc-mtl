@@ -54,11 +54,15 @@ mtl::mat::compressed2D<Scalar> assemble_constraints(const MpcModel<nh, nx, nu>& 
 
     mtl::mat::compressed2D<Scalar> M(Cfg::n_constr, Cfg::n_var);
     {
+        // inserter(Matrix& matrix, size_type estimated_nnz_per_row = 25);
         mtl::mat::inserter<mtl::mat::compressed2D<Scalar>, mtl::mat::update_plus<Scalar>> ins(M, s + 1);
 
         // Initial condition x_0 = x_init.
-        for (std::size_t i = 0; i < nx; ++i)
+        for (std::size_t i = 0; i < nx; ++i) {
+            // `ins[row][col]` uses the matrix row and column indices
             ins[i][i] << Scalar(1);
+            // `update_plus` makes repeated inserts to the same (r, c) add together
+        }
 
         // Dynamics x_{k+1} - A x_k - B u_k = 0.
         for (std::size_t k = 0; k < nh; ++k) {
