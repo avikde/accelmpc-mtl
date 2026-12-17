@@ -122,10 +122,11 @@ mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<nh, nx, nu>& model) {
             data[p] *= rho;
     }
 
-    // M^T * (Sigma * M) via MTL5 Gustavson SpGEMM, then add diagonal cost P
+    // M^T * (Sigma * M) via MTL5 Gustavson SpGEMM
     // Note that SpGEMM in MTL5 does not support a sum
     const auto MTSigmaM = mtl::spgemm(MT, SigmaM);
 
+    // add diagonal cost P by constructing a new sparse matrix with an inserter
     mtl::mat::compressed2D<double> K(Cfg::n_var, Cfg::n_var);
     {
         mtl::mat::inserter<mtl::mat::compressed2D<double>, mtl::mat::update_plus<double>> ins(K, 3 * s);
@@ -187,7 +188,9 @@ OfflineCache<nh, nx, nu> build_offline_cache(const MpcModel<nh, nx, nu>& model) 
         }
 
     auto M_full = assemble_constraints<float>(model);
+    // Construct M^T from M. CSR (CRS) -> CSC transposes
     const auto m_csc = mtl::sparse::util::crs_to_csc(M_full);
+    // Construct a CSR from that data
     mtl::mat::compressed2D<float> MT_full(
         m_csc.ncols, m_csc.nrows, m_csc.nnz(),
         m_csc.col_ptr.data(), m_csc.row_ind.data(), m_csc.values.data());
