@@ -168,16 +168,24 @@ OfflineCache<nh, nx, nu> build_offline_cache(const MpcModel<nh, nx, nu>& model) 
 	mtl::mat::dense2D<float> LT_banded(n_var, bw);
 	// MTL value-initializes to 0
 
-	// Convert
+	// Convert the sparse L to the banded dense
+	// Loop over columns
 	for (std::size_t j = 0; j < n_var; ++j)
+		// Read each nonzero in the column
 		for (std::size_t p = L.col_ptr[j]; p < L.col_ptr[j + 1]; ++p) {
+			// L(r,j)=v, k=r-j is the distance below the diag
+			// Based on bw calc above, we know k <= bw-1
 			const std::size_t r = L.row_ind[p];
 			const std::size_t k = r - j;
 			const double v = L.values[p];
-			if (k == 0) {
+
+			if (k == 0) /* on the diagonal */ {
+				// row r=j of L_banded gets its diagonal in its last col
 				L_banded(r, bw - 1) = static_cast<float>(1.0 / v);
+				// row j of LT_banded gets its diagonal in its first col
 				LT_banded(j, 0) = static_cast<float>(1.0 / v);
-			} else {
+				// ^ Store 1/v so that the solve can mult instead of div
+			} else /* below diagonal */ {
 				L_banded(r, bw - 1 - k) = static_cast<float>(v);
 				LT_banded(j, k) = static_cast<float>(v);
 			}
