@@ -143,8 +143,17 @@ OfflineCache<nh, nx, nu> build_offline_cache(const MpcModel<nh, nx, nu>& model) 
 	constexpr std::size_t n_var = Cfg::n_var;
 
 	const auto kkt = assemble_kkt(model);
+
+	// looks only at the sparsity pattern of kkt
+	// computes the elimination tree and nonzero layout of L
+	// i.e. if sparsity pattern of kkt is the same, this does not change
+	// see include/mtl/sparse/factorization/sparse_cholesky.hpp
+	// TODO: look into ordering (AMD, RCM)
 	const auto sym = mtl::sparse::factorization::sparse_cholesky_symbolic(kkt);
+
+	// does the floating-point work
 	const auto num = mtl::sparse::factorization::sparse_cholesky_numeric(kkt, sym);
+
 	const auto& L = num.factor();
 
 	if (L.nrows != n_var || L.ncols != n_var) throw std::logic_error("build_offline_cache: factor dimension mismatch");
