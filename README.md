@@ -15,25 +15,26 @@ Minimal [AccelMPC](https://arxiv.org/html/2609.09380v2) implementation with [MTL
 
 ## Build and test
 
-Pre-reqs on Linux/WSL:
-```bash
-sudo apt-get install g++ cmake
-```
 
 Build:
 ```sh
+git clone --branch v5.29.0 --depth 1 https://github.com/stillwater-sc/mtl5.git ../mtl5
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
-To build against a local checkout of MTL5, pass `-DFETCHCONTENT_SOURCE_DIR_MTL5=/path/to/mtl5`.
+To build against a local checkout of MTL5,
+- Get MTL5
+```sh
+```
+pass `-DFETCHCONTENT_SOURCE_DIR_MTL5=/path/to/mtl5`.
 
 Test:
 ```sh
 ctest --test-dir build --output-on-failure
 ```
 Or run the test binaries directly:
-- `./build/tests/test_banded_chol` — verifies KKT assembly, banded Cholesky extraction, and sliding-window banded substitution.
-- `./build/tests/test_solver` — verifies end-to-end ADMM convergence and constraint satisfaction.
+- `./build/tests/test_banded_chol`: verifies KKT assembly, banded Cholesky extraction, and sliding-window banded substitution.
+- `./build/tests/test_solver`: verifies end-to-end ADMM convergence and constraint satisfaction.
 
 ## Future Steps
 - **Precision optimization:** Integrate Stillwater Universal (`fixpnt`, `posit`, `cfloat`, `quire`) and Vitis HLS `ap_fixed` to sweep reduced-precision representations and find the minimum bit-width that maintains closed-loop flight stability.

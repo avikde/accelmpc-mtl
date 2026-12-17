@@ -106,7 +106,7 @@ mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<nh, nx, nu>& model) {
     constexpr std::size_t s = Cfg::stage_size;
 
     const auto M = assemble_constraints<double>(model);
-    const auto m_csc = mtl::sparse::util::crs_to_csc(M);
+    const auto m_csc = mtl::sparse::util::csr_to_csc(M);
     const mtl::mat::compressed2D<double> MT(
         m_csc.ncols, m_csc.nrows, m_csc.nnz(),
         m_csc.col_ptr.data(), m_csc.row_ind.data(), m_csc.values.data());
@@ -188,8 +188,8 @@ OfflineCache<nh, nx, nu> build_offline_cache(const MpcModel<nh, nx, nu>& model) 
         }
 
     auto M_full = assemble_constraints<float>(model);
-    // Construct M^T from M. CSR (CRS) -> CSC transposes
-    const auto m_csc = mtl::sparse::util::crs_to_csc(M_full);
+    // Construct M^T from M. CSR -> CSC transposes
+    const auto m_csc = mtl::sparse::util::csr_to_csc(M_full);
     // Construct a CSR from that data
     mtl::mat::compressed2D<float> MT_full(
         m_csc.ncols, m_csc.nrows, m_csc.nnz(),
