@@ -11,12 +11,12 @@ accelmpc-mtl/
 ├── CMakeLists.txt                # Project definition and MTL5 FetchContent
 ├── include/accelmpc/
 │   ├── config.hpp                # Dimensions nh=27, nx=12, nu=4, stage_size=nx+nu, derived sizes
-│   ├── banded_chol.hpp           # Offline KKT assembly (spgemm) & float32 banded Cholesky extractor
+│   ├── offline_cache.hpp           # Offline KKT assembly (spgemm) & float32 banded Cholesky extractor
 │   ├── banded_trisolve.hpp       # Sliding-window O(bw * n_var) forward/backward substitution
 │   └── solver.hpp                # Minimal float32 sparse AdmmSolver<nh, nx, nu>
 └── tests/
     ├── CMakeLists.txt
-    ├── test_banded_chol.cpp      # Verify KKT assembly, banded L/L^T extraction, and banded solve
+    ├── test_offline_cache.cpp      # Verify KKT assembly, banded L/L^T extraction, and banded solve
     └── test_solver.cpp           # Verify end-to-end ADMM convergence and control bounds
 ```
 

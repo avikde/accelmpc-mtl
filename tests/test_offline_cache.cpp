@@ -1,4 +1,4 @@
-// Checks for accelmpc/banded_chol.hpp and accelmpc/banded_trisolve.hpp.
+// Checks for accelmpc/offline_cache.hpp and accelmpc/banded_trisolve.hpp.
 // Plain main(), no test framework. Exit code is 0 when every check passes.
 
 #include <algorithm>
@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <vector>
 
-#include "accelmpc/banded_chol.hpp"
+#include "accelmpc/offline_cache.hpp"
 #include "accelmpc/banded_trisolve.hpp"
 
 namespace {

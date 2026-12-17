@@ -7,7 +7,7 @@
 //   y   (n_constr) : scaled dual variable
 //   M_full, MT_full: full sparse constraint matrix M and its transpose M^T
 
-#include "accelmpc/banded_chol.hpp"
+#include "accelmpc/offline_cache.hpp"
 #include "accelmpc/banded_trisolve.hpp"
 #include "accelmpc/config.hpp"
 

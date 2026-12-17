@@ -5,12 +5,12 @@ Minimal [AccelMPC](https://arxiv.org/html/2609.09380v2) implementation with [MTL
 
 **Header Architecture (`include/accelmpc/`)**
 - `include/accelmpc/config.hpp`: Fixed problem dimensions (`MpcConfig<nh, nx, nu>`).
-- `include/accelmpc/banded_chol.hpp`: Offline constraint matrix assembly (`M_full`, `MT_full`), KKT assembly via MTL5 `spgemm` ($P + M^T \Sigma M$), MTL5 `sparse_cholesky` factorization, and extraction of `float32` banded factors (`L_banded`, `LT_banded`).
+- `include/accelmpc/offline_cache.hpp`: Offline constraint matrix assembly (`M_full`, `MT_full`), KKT assembly via MTL5 `spgemm` ($P + M^T \Sigma M$), MTL5 `sparse_cholesky` factorization, and extraction of `float32` banded factors (`L_banded`, `LT_banded`).
 - `include/accelmpc/banded_trisolve.hpp`: Allocation-free sliding-window `float32` forward and backward banded substitution (`banded_forward_solve`, `banded_backward_solve`, `banded_cholesky_solve`).
 - `include/accelmpc/solver.hpp`: Minimal `AdmmSolver<nh, nx, nu>` using stack-allocated MTL5 `dense_vector` (`tag::on_stack`), MTL5 `mult` for sparse matrix-vector products (`MT_full` and `M_full`), and `banded_cholesky_solve`.
 
 **Tests (`tests/`)**
-- `tests/test_banded_chol.cpp`: Verifies `float32` $L L^T = K$, `LT_banded` transpose layout, `banded_cholesky_solve`, and `M_full` / `MT_full` structure.
+- `tests/test_offline_cache.cpp`: Verifies `float32` $L L^T = K$, `LT_banded` transpose layout, `banded_cholesky_solve`, and `M_full` / `MT_full` structure.
 - `tests/test_solver.cpp`: Verifies end-to-end ADMM primal residual convergence, input box constraint satisfaction, and control response.
 
 ## Build and test
@@ -33,7 +33,7 @@ Test:
 ctest --test-dir build --output-on-failure
 ```
 Or run the test binaries directly:
-- `./build/tests/test_banded_chol`: verifies KKT assembly, banded Cholesky extraction, and sliding-window banded substitution.
+- `./build/tests/test_offline_cache`: verifies KKT assembly, banded Cholesky extraction, and sliding-window banded substitution.
 - `./build/tests/test_solver`: verifies end-to-end ADMM convergence and constraint satisfaction.
 
 ## Future Steps
