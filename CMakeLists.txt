@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.22)
 
 project(accelmpc LANGUAGES CXX)
 
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -11,7 +13,8 @@ set(MTL5_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../mtl5" CACHE PATH
   "Path to the MTL5 checkout")
 
 execute_process(
-    COMMAND git -C ${MTL5_SOURCE_DIR} describe --tags --match "v[0-9]*" --abbrev=0
+    COMMAND git -C ${MTL5_SOURCE_DIR} describe --tags --match
+      "v[0-9]*" --abbrev=0
     OUTPUT_VARIABLE MTL5_GIT_TAG
     OUTPUT_STRIP_TRAILING_WHITESPACE
     ERROR_QUIET
