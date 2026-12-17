@@ -112,6 +112,7 @@ mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<nh, nx, nu>& model) {
         m_csc.col_ptr.data(), m_csc.row_ind.data(), m_csc.values.data());
 
     // Form Sigma * M by scaling equality rows by rho_eq and inequality rows by rho_ineq.
+    // Diagonal multiply heuristic (not delegate to spGEMM)
     auto SigmaM = M;
     const auto& starts = SigmaM.ref_major();
     auto& data = SigmaM.ref_data();
@@ -121,7 +122,8 @@ mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<nh, nx, nu>& model) {
             data[p] *= rho;
     }
 
-    // M^T * (Sigma * M) via MTL5 Gustavson SpGEMM, then add diagonal cost P.
+    // M^T * (Sigma * M) via MTL5 Gustavson SpGEMM, then add diagonal cost P
+    // Note that SpGEMM in MTL5 does not support a sum
     const auto MTSigmaM = mtl::spgemm(MT, SigmaM);
 
     mtl::mat::compressed2D<double> K(Cfg::n_var, Cfg::n_var);
