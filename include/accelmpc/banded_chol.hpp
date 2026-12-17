@@ -148,7 +148,6 @@ OfflineCache<nh, nx, nu> build_offline_cache(const MpcModel<nh, nx, nu>& model) 
 	// computes the elimination tree and nonzero layout of L
 	// i.e. if sparsity pattern of kkt is the same, this does not change
 	// see include/mtl/sparse/factorization/sparse_cholesky.hpp
-	// TODO: look into ordering (AMD, RCM)
 	const auto sym = mtl::sparse::factorization::sparse_cholesky_symbolic(kkt);
 
 	// does the floating-point work
