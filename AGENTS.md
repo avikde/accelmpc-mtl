@@ -33,5 +33,6 @@ accelmpc-mtl/
 
 ## Deployment/Test Targets
 
+- use MTL5 [operation dispatch](https://stillwater-sc.github.io/mtl5/design/operation-dispatch-architecture/)
 - **CPU (Arduino Ventuno Q / Qualcomm Rubik Pi):** Compile with `-march=armv8.2-a+dotprod+fp16`.
 - **FPGA (PYNQ-Z2 Zynq-7020):** Run MTL5 offline setup on the ARM Cortex-A9, write the banded Cholesky matrices into shared memory/BRAM via AXI, and trigger the PL solver.

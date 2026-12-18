@@ -81,6 +81,7 @@ template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4> class Ad
 	}
 
 	// Run `max_iters` ADMM iterations for initial state `x0` and constant reference `(x_ref, u_ref)`.
+	// TODO: review MTL operation dispatch to see how to write this
 	void solve(const std::array<float, nx>& x0, const std::array<float, nx>& x_ref, const std::array<float, nu>& u_ref,
 	           std::size_t max_iters = 20) {
 		// Initial condition equality rows: x_0 = x0
