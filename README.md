@@ -1,8 +1,49 @@
 # accelmpc-mtl
-AccelMPC implementation with MTL
+Minimal [AccelMPC](https://arxiv.org/html/2609.09380v2) implementation with [MTL5](https://stillwater-sc.github.io/mtl5/) using `float32` arithmetic and the full sparse operator mapping.
 
-References:
+## Architecture
+
+**Header Architecture (`include/accelmpc/`)**
+- `include/accelmpc/config.hpp`: Fixed problem dimensions (`MpcConfig<nh, nx, nu>`).
+- `include/accelmpc/offline_cache.hpp`: Offline constraint matrix assembly (`M_full`, `MT_full`), KKT assembly via MTL5 `spgemm` ($P + M^T \Sigma M$), MTL5 `sparse_cholesky` factorization, and extraction of `float32` banded factors (`L_banded`, `LT_banded`).
+- `include/accelmpc/banded_trisolve.hpp`: Allocation-free sliding-window `float32` forward and backward banded substitution (`banded_forward_solve`, `banded_backward_solve`, `banded_cholesky_solve`).
+- `include/accelmpc/solver.hpp`: Minimal `AdmmSolver<nh, nx, nu>` using stack-allocated MTL5 `dense_vector` (`tag::on_stack`), MTL5 `mult` for sparse matrix-vector products (`MT_full` and `M_full`), and `banded_cholesky_solve`.
+
+**Tests (`tests/`)**
+- `tests/test_offline_cache.cpp`: Verifies `float32` $L L^T = K$, `LT_banded` transpose layout, `banded_cholesky_solve`, and `M_full` / `MT_full` structure.
+- `tests/test_solver.cpp`: Verifies end-to-end ADMM primal residual convergence, input box constraint satisfaction, and control response.
+
+## Build and test
+
+
+Build:
+```sh
+git clone --branch v5.29.0 --depth 1 https://github.com/stillwater-sc/mtl5.git ../mtl5
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+```
+To build against a local checkout of MTL5,
+- Get MTL5
+```sh
+```
+pass `-DFETCHCONTENT_SOURCE_DIR_MTL5=/path/to/mtl5`.
+
+Test:
+```sh
+ctest --test-dir build --output-on-failure
+```
+Or run the test binaries directly:
+- `./build/tests/test_offline_cache`: verifies KKT assembly, banded Cholesky extraction, and sliding-window banded substitution.
+- `./build/tests/test_solver`: verifies end-to-end ADMM convergence and constraint satisfaction.
+
+## Future Steps
+- **Precision optimization:** Integrate Stillwater Universal (`fixpnt`, `posit`, `cfloat`, `quire`) and Vitis HLS `ap_fixed` to sweep reduced-precision representations and find the minimum bit-width that maintains closed-loop flight stability.
+- **Staged operator mapping:** Add the AccelMPC `staged` $(A, B)$ operator implementation alongside the full sparse matrix version to reduce memory footprint for resource-constrained FPGA targets.
+- Review [zero-copy views](https://stillwater-sc.github.io/mtl5/examples/zero-copy-overlay/) for these
+
+## References
 - [AccelMPC](https://a2r-lab.org/publication/accelmpc/)
-- [AccelMPC paper](https://arxiv.org/html/2609.09380v1)
+- [AccelMPC paper](https://arxiv.org/html/2609.09380v2)
 - [AccelMPC FPGA ADMM solver](https://github.com/A2R-Lab/ADMM_FPGA)
 - [MTL5](https://stillwater-sc.github.io/mtl5/)
+- [Branes Reflex repo](https://github.com/branes-ai/reflex)
