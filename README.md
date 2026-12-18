@@ -15,18 +15,17 @@ Minimal [AccelMPC](https://arxiv.org/html/2609.09380v2) implementation with [MTL
 
 ## Build and test
 
+Get MTL5 (shallow clone next to this repo):
+```sh
+git clone --branch v5.29.0 --depth 1 https://github.com/stillwater-sc/mtl5.git ../mtl5
+```
 
 Build:
 ```sh
-git clone --branch v5.29.0 --depth 1 https://github.com/stillwater-sc/mtl5.git ../mtl5
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
-To build against a local checkout of MTL5,
-- Get MTL5
-```sh
-```
-pass `-DFETCHCONTENT_SOURCE_DIR_MTL5=/path/to/mtl5`.
+To build against a different MTL5 checkout, pass `-DMTL5_SOURCE_DIR=/path/to/mtl5` when configuring.
 
 Test:
 ```sh
