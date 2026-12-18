@@ -90,6 +90,7 @@ template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4> class Ad
 		}
 
 		// Linear cost vector q = -Q * x_ref, -R * u_ref
+		/// TODO: should these elementwise products use MTL?
 		for (std::size_t k = 0; k <= nh; ++k) {
 			const std::size_t base = k * Cfg::stage_size;
 			for (std::size_t i = 0; i < nx; ++i) q_[base + i] = -q_diag_[i] * x_ref[i];

@@ -2,8 +2,9 @@ This is a minimal implementation of [AccelMPC](https://arxiv.org/html/2609.09380
 
 ## Architecture
 
-- Inner ADMM iteration kernels (`banded_trisolve` and MTL5 `mult` on stack-allocated `dense_vector`s) are free of dynamic memory allocation and operate on `float` (`float32`).
-- **MTL5** manages the offline sparse matrix assembly (`inserter` with `update_plus`), sparse matrix-matrix multiplication (`spgemm` for $M^T \Sigma M$), sparse Cholesky factorization (`compressed2D`, `sparse_cholesky`), `dense2D` banded factor storage, and online sparse `mult`.
+- Offline cache is constructed in `offline_cache` -- this is less performance-sensitive
+- Inner ADMM iteration kernels (`banded_trisolve` and `solver`) are free of dynamic memory allocation and operate on `float` (`float32`). `solver` runs at a high rate.
+- **MTL5** manages as many of these operations as practical
 - Online ADMM uses the **full sparse** constraint matrix mapping (`M_full` and `MT_full` in CSR format).
 
 ## Code Style
