@@ -4,6 +4,8 @@
 #include "accelmpc/banded_trisolve.hpp"
 #include "accelmpc/offline_cache.hpp"
 
+#include <mtl/operation/gemmt.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -28,13 +30,18 @@ void check(bool ok, const char* what) {
 
 accelmpc::MpcModel<> make_model() {
 	accelmpc::MpcModel<> model{};
+	// A = I + 0.05 * random sines
 	for (std::size_t i = 0; i < nx; ++i) {
 		for (std::size_t j = 0; j < nx; ++j)
 			model.A[i][j] = (i == j ? 1.0 : 0.0) + 0.05 * std::sin(1.0 + 0.7 * i + 1.3 * j);
+		// B = 0.1 * random cosines
 		for (std::size_t j = 0; j < nu; ++j) model.B[i][j] = 0.1 * std::cos(0.5 * i + 0.9 * j + 0.3);
+		// q ~= 1
 		model.q_diag[i] = 1.0 + 0.1 * i;
 	}
+	// r ~= 0.5
 	for (std::size_t j = 0; j < nu; ++j) model.r_diag[j] = 0.5 + 0.1 * j;
+	// ADMM penalty parameters - step sizes for eq and ineq constraints
 	model.rho_eq = 8.0;
 	model.rho_ineq = 4.0;
 	return model;
@@ -50,27 +57,30 @@ int main() {
 
 	std::printf("n_var=%zu n_constr=%zu bandwidth=%zu\n", nv, Cfg::n_constr, bw);
 
-	// L(i,j) for j <= i, zero outside the stored band. The diagonal is stored as
-	// a reciprocal, so it is inverted here.
-	auto L = [&](std::size_t i, std::size_t j) -> double {
-		const std::size_t k = i - j;
-		if (k == 0) return 1.0 / static_cast<double>(cache.L_banded(i, bw - 1));
-		return k < bw ? static_cast<double>(cache.L_banded(i, bw - 1 - k)) : 0.0;
-	};
-
 	// 1. L * L^T reproduces the KKT matrix within float32 precision.
 	{
-		double err = 0.0, scale = 1.0;
+		// Expand the banded L into a dense matrix. The diagonal is stored as a reciprocal.
+		mtl::mat::dense2D<double> L(nv, nv);
 		for (std::size_t i = 0; i < nv; ++i) {
-			const std::size_t j0 = i + 1 > bw ? i + 1 - bw : 0;
-			for (std::size_t j = j0; j <= i; ++j) {
-				double sum = 0.0;
-				for (std::size_t c = j0; c <= j; ++c) sum += L(i, c) * L(j, c);
-				const double ref = kkt(i, j);
-				err = std::max(err, std::fabs(sum - ref));
-				scale = std::max(scale, std::fabs(ref));
-			}
+			L(i, i) = 1.0 / static_cast<double>(cache.L_banded(i, bw - 1));
+			for (std::size_t k = 1; k < bw && k <= i; ++k)
+				L(i, i - k) = static_cast<double>(cache.L_banded(i, bw - 1 - k));
 		}
+
+		// mtl5 does not have a sparse -> dense, create dense K = kkt
+		mtl::mat::dense2D<double> K(nv, nv);
+		double scale = 1.0;
+		for (std::size_t i = 0; i < nv; ++i)
+			for (std::size_t j = 0; j < nv; ++j) {
+				K(i, j) = kkt(i, j);
+				scale = std::max(scale, std::fabs(K(i, j)));
+			}
+		// Computes 1 * L * L^T - 1 * K in one gemm call
+		mtl::gemmt(1.0, L, mtl::trans(L), -1.0, K);
+
+		double err = 0.0;
+		for (std::size_t i = 0; i < nv; ++i)
+			for (std::size_t j = 0; j < nv; ++j) err = std::max(err, std::fabs(K(i, j)));
 		std::printf("    max |LL^T - K| = %.3e (scale %.3e)\n", err, scale);
 		check(err <= 1e-5 * scale, "L * L^T == KKT (float32)");
 	}
