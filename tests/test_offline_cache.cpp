@@ -33,17 +33,17 @@ accelmpc::MpcModel<> make_model() {
 	// A = I + 0.05 * random sines
 	for (std::size_t i = 0; i < nx; ++i) {
 		for (std::size_t j = 0; j < nx; ++j)
-			model.A[i][j] = (i == j ? 1.0 : 0.0) + 0.05 * std::sin(1.0 + 0.7 * i + 1.3 * j);
+			model.A(i, j) = (i == j ? 1.0f : 0.0f) + 0.05f * std::sin(1.0f + 0.7f * i + 1.3f * j);
 		// B = 0.1 * random cosines
-		for (std::size_t j = 0; j < nu; ++j) model.B[i][j] = 0.1 * std::cos(0.5 * i + 0.9 * j + 0.3);
+		for (std::size_t j = 0; j < nu; ++j) model.B(i, j) = 0.1f * std::cos(0.5f * i + 0.9f * j + 0.3f);
 		// q ~= 1
-		model.q_diag[i] = 1.0 + 0.1 * i;
+		model.q_diag(i) = 1.0f + 0.1f * i;
 	}
 	// r ~= 0.5
-	for (std::size_t j = 0; j < nu; ++j) model.r_diag[j] = 0.5 + 0.1 * j;
+	for (std::size_t j = 0; j < nu; ++j) model.r_diag(j) = 0.5f + 0.1f * j;
 	// ADMM penalty parameters - step sizes for eq and ineq constraints
-	model.rho_eq = 8.0;
-	model.rho_ineq = 4.0;
+	model.rho_eq = 8.0f;
+	model.rho_ineq = 4.0f;
 	return model;
 }
 
@@ -56,6 +56,9 @@ int main() {
 	const std::size_t bw = cache.bandwidth;
 
 	std::printf("n_var=%zu n_constr=%zu bandwidth=%zu\n", nv, Cfg::n_constr, bw);
+
+	// // Test
+	// model.
 
 	// 1. L * L^T reproduces the KKT matrix within float32 precision.
 	{
@@ -131,9 +134,8 @@ int main() {
 		bool dyn_ok = true;
 		for (std::size_t i = 0; i < nx; ++i) {
 			dyn_ok = dyn_ok && Mf(nx + i, s + i) == 1.0f;
-			for (std::size_t j = 0; j < nx; ++j) dyn_ok = dyn_ok && Mf(nx + i, j) == static_cast<float>(-model.A[i][j]);
-			for (std::size_t j = 0; j < nu; ++j)
-				dyn_ok = dyn_ok && Mf(nx + i, nx + j) == static_cast<float>(-model.B[i][j]);
+			for (std::size_t j = 0; j < nx; ++j) dyn_ok = dyn_ok && Mf(nx + i, j) == -model.A(i, j);
+			for (std::size_t j = 0; j < nu; ++j) dyn_ok = dyn_ok && Mf(nx + i, nx + j) == -model.B(i, j);
 		}
 		check(dyn_ok, "stage-0 dynamics rows: x1 - A x0 - B u0 = 0");
 
