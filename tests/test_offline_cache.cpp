@@ -3,14 +3,17 @@
 
 #include "accelmpc/banded_trisolve.hpp"
 #include "accelmpc/offline_cache.hpp"
+#include "mtl/debug/expr_tree.hpp"
 
 #include <mtl/operation/gemmt.hpp>
+#include <mtl/mat/operators.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <vector>
+#include <iostream>
 
 namespace {
 
@@ -56,6 +59,10 @@ int main() {
 	const std::size_t bw = cache.bandwidth;
 
 	std::printf("n_var=%zu n_constr=%zu bandwidth=%zu\n", nv, Cfg::n_constr, bw);
+
+	// auto expr = 2 * model.A;
+	auto expr2 = model.A + 2 * model.A;
+	MTL_TREE_DUMP(expr2, std::cout);
 
 	// 1. L * L^T reproduces the KKT matrix within float32 precision.
 	{
