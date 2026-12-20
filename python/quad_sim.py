@@ -130,6 +130,8 @@ def main():
     log = []
     u = u_ref.copy()
     u_physical = np.array([hover_thrust, 0.0, 0.0, 0.0])
+    wrench_force = np.zeros(3)
+    wrench_torque = np.zeros(3)
     try:
         for k in range(steps):
             if k % decim == 0:
@@ -139,10 +141,14 @@ def main():
                 u_physical[0] += hover_thrust
                 total_thrust, tau, rotor_f = mixer(u_physical)
                 R = rotation(data, body_id)
-                data.xfrc_applied[body_id, 0:3] = R @ np.array([0.0, 0.0, total_thrust])
-                data.xfrc_applied[body_id, 3:6] = R @ tau
+                wrench_force = R @ np.array([0.0, 0.0, total_thrust])
+                wrench_torque = R @ tau
                 log.append((k * model.opt.timestep, *data.qpos[0:3], *u_physical, *rotor_f))
 
+            # The viewer's sync() clears xfrc_applied every frame, so re-apply
+            # the held wrench before each physics step.
+            data.xfrc_applied[body_id, 0:3] = wrench_force
+            data.xfrc_applied[body_id, 3:6] = wrench_torque
             mujoco.mj_step(model, data)
             if viewer is not None:
                 viewer.sync()
