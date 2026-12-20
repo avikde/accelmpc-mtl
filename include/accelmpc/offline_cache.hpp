@@ -19,7 +19,6 @@
 #include <mtl/sparse/factorization/sparse_cholesky.hpp>
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <stdexcept>
 #include <utility>
@@ -27,12 +26,12 @@
 namespace accelmpc {
 
 template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4> struct MpcModel {
-	std::array<std::array<double, nx>, nx> A{};
-	std::array<std::array<double, nu>, nx> B{};
-	std::array<double, nx> q_diag{};
-	std::array<double, nu> r_diag{};
-	double rho_eq = 1.0;
-	double rho_ineq = 1.0;
+	StackMat<nx, nx> A{};
+	StackMat<nx, nu> B{};
+	StackVec<nx> q_diag{};
+	StackVec<nu> r_diag{};
+	float rho_eq = 1.0f;
+	float rho_ineq = 1.0f;
 };
 
 template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4> struct OfflineCache {
@@ -45,20 +44,20 @@ template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4> struct O
 
 // Builds stacked constraint matrix M = [M_eq; M_ineq].
 // Rows: [initial condition; dynamics; input box (per stage); x/y box (k=1..nh)].
-template <typename Scalar = float, std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4>
-mtl::mat::compressed2D<Scalar> assemble_constraints(const MpcModel<nh, nx, nu>& model) {
+template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4>
+mtl::mat::compressed2D<float> assemble_constraints(const MpcModel<nh, nx, nu>& model) {
 	using Cfg = MpcConfig<nh, nx, nu>;
 	constexpr std::size_t s = Cfg::stage_size;
 
-	mtl::mat::compressed2D<Scalar> M(Cfg::n_constr, Cfg::n_var);
+	mtl::mat::compressed2D<float> M(Cfg::n_constr, Cfg::n_var);
 	{
 		// inserter(Matrix& matrix, size_type estimated_nnz_per_row = 25);
-		mtl::mat::inserter<mtl::mat::compressed2D<Scalar>, mtl::mat::update_plus<Scalar>> ins(M, s + 1);
+		mtl::mat::inserter<mtl::mat::compressed2D<float>, mtl::mat::update_plus<float>> ins(M, s + 1);
 
 		// Initial condition x_0 = x_init.
 		for (std::size_t i = 0; i < nx; ++i) {
 			// `ins[row][col]` uses the matrix row and column indices
-			ins[i][i] << Scalar(1);
+			ins[i][i] << 1.0f;
 			// `update_plus` makes repeated inserts to the same (r, c) add together
 		}
 
@@ -69,11 +68,11 @@ mtl::mat::compressed2D<Scalar> assemble_constraints(const MpcModel<nh, nx, nu>& 
 			const std::size_t uk = xk + nx;
 			const std::size_t xk1 = xk + s;
 			for (std::size_t i = 0; i < nx; ++i) {
-				ins[r0 + i][xk1 + i] << Scalar(1);
+				ins[r0 + i][xk1 + i] << 1.0f;
 				for (std::size_t j = 0; j < nx; ++j)
-					if (model.A[i][j] != 0.0) ins[r0 + i][xk + j] << static_cast<Scalar>(-model.A[i][j]);
+					if (model.A(i, j) != 0.0f) ins[r0 + i][xk + j] << -model.A(i, j);
 				for (std::size_t j = 0; j < nu; ++j)
-					if (model.B[i][j] != 0.0) ins[r0 + i][uk + j] << static_cast<Scalar>(-model.B[i][j]);
+					if (model.B(i, j) != 0.0f) ins[r0 + i][uk + j] << -model.B(i, j);
 			}
 		}
 
@@ -81,13 +80,13 @@ mtl::mat::compressed2D<Scalar> assemble_constraints(const MpcModel<nh, nx, nu>& 
 		std::size_t row = Cfg::n_eq;
 		for (std::size_t k = 0; k < nh; ++k) {
 			const std::size_t uk = k * s + nx;
-			for (std::size_t j = 0; j < nu; ++j) ins[row + j][uk + j] << Scalar(1);
+			for (std::size_t j = 0; j < nu; ++j) ins[row + j][uk + j] << 1.0f;
 			row += nu;
 		}
 		for (std::size_t k = 1; k <= nh; ++k) {
 			const std::size_t xk = k * s;
-			ins[row++][xk] << Scalar(1);
-			ins[row++][xk + 1] << Scalar(1);
+			ins[row++][xk] << 1.0f;
+			ins[row++][xk + 1] << 1.0f;
 		}
 	}
 	return M;
@@ -96,14 +95,14 @@ mtl::mat::compressed2D<Scalar> assemble_constraints(const MpcModel<nh, nx, nu>& 
 // Interleaved variable layout [x_0, u_0, x_1, u_1, ..., x_{nh}], stage_size = nx + nu.
 // KKT = P + M^T Sigma M = P + rho_eq * M_eq^T M_eq + rho_ineq * M_ineq^T M_ineq.
 template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4>
-mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<nh, nx, nu>& model) {
+mtl::mat::compressed2D<float> assemble_kkt(const MpcModel<nh, nx, nu>& model) {
 	using Cfg = MpcConfig<nh, nx, nu>;
 	constexpr std::size_t s = Cfg::stage_size;
 
-	const auto M = assemble_constraints<double>(model);
+	const auto M = assemble_constraints<nh, nx, nu>(model);
 	const auto m_csc = mtl::sparse::util::csr_to_csc(M);
-	const mtl::mat::compressed2D<double> MT(m_csc.ncols, m_csc.nrows, m_csc.nnz(), m_csc.col_ptr.data(),
-	                                        m_csc.row_ind.data(), m_csc.values.data());
+	const mtl::mat::compressed2D<float> MT(m_csc.ncols, m_csc.nrows, m_csc.nnz(), m_csc.col_ptr.data(),
+	                                       m_csc.row_ind.data(), m_csc.values.data());
 
 	// Form Sigma * M by scaling equality rows by rho_eq and inequality rows by rho_ineq.
 	// Diagonal multiply heuristic (not delegate to spGEMM)
@@ -111,7 +110,7 @@ mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<nh, nx, nu>& model) {
 	const auto& starts = SigmaM.ref_major();
 	auto& data = SigmaM.ref_data();
 	for (std::size_t r = 0; r < Cfg::n_constr; ++r) {
-		const double rho = (r < Cfg::n_eq) ? model.rho_eq : model.rho_ineq;
+		const float rho = (r < Cfg::n_eq) ? model.rho_eq : model.rho_ineq;
 		for (std::size_t p = starts[r]; p < starts[r + 1]; ++p) data[p] *= rho;
 	}
 
@@ -119,9 +118,9 @@ mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<nh, nx, nu>& model) {
 	const auto MTSigmaM = mtl::spgemm(MT, SigmaM);
 
 	// add diagonal cost P by constructing a new sparse matrix with an inserter
-	mtl::mat::compressed2D<double> K(Cfg::n_var, Cfg::n_var);
+	mtl::mat::compressed2D<float> K(Cfg::n_var, Cfg::n_var);
 	{
-		mtl::mat::inserter<mtl::mat::compressed2D<double>, mtl::mat::update_plus<double>> ins(K, 3 * s);
+		mtl::mat::inserter<mtl::mat::compressed2D<float>, mtl::mat::update_plus<float>> ins(K, 3 * s);
 		const auto& k_starts = MTSigmaM.ref_major();
 		const auto& k_idx = MTSigmaM.ref_minor();
 		const auto& k_data = MTSigmaM.ref_data();
@@ -129,9 +128,9 @@ mtl::mat::compressed2D<double> assemble_kkt(const MpcModel<nh, nx, nu>& model) {
 			for (std::size_t p = k_starts[r]; p < k_starts[r + 1]; ++p) ins[r][k_idx[p]] << k_data[p];
 
 		for (std::size_t k = 0; k <= nh; ++k)
-			for (std::size_t i = 0; i < nx; ++i) ins[k * s + i][k * s + i] << model.q_diag[i];
+			for (std::size_t i = 0; i < nx; ++i) ins[k * s + i][k * s + i] << model.q_diag(i);
 		for (std::size_t k = 0; k < nh; ++k)
-			for (std::size_t j = 0; j < nu; ++j) ins[k * s + nx + j][k * s + nx + j] << model.r_diag[j];
+			for (std::size_t j = 0; j < nu; ++j) ins[k * s + nx + j][k * s + nx + j] << model.r_diag(j);
 	}
 	return K;
 }
@@ -177,21 +176,21 @@ OfflineCache<nh, nx, nu> build_offline_cache(const MpcModel<nh, nx, nu>& model) 
 			// Based on bw calc above, we know k <= bw-1
 			const std::size_t r = L.row_ind[p];
 			const std::size_t k = r - j;
-			const double v = L.values[p];
+			const float v = L.values[p];
 
 			if (k == 0) /* on the diagonal */ {
 				// row r=j of L_banded gets its diagonal in its last col
-				L_banded(r, bw - 1) = static_cast<float>(1.0 / v);
+				L_banded(r, bw - 1) = 1.0f / v;
 				// row j of LT_banded gets its diagonal in its first col
-				LT_banded(j, 0) = static_cast<float>(1.0 / v);
+				LT_banded(j, 0) = 1.0f / v;
 				// ^ Store 1/v so that the solve can mult instead of div
 			} else /* below diagonal */ {
-				L_banded(r, bw - 1 - k) = static_cast<float>(v);
-				LT_banded(j, k) = static_cast<float>(v);
+				L_banded(r, bw - 1 - k) = v;
+				LT_banded(j, k) = v;
 			}
 		}
 
-	auto M_full = assemble_constraints<float>(model);
+	auto M_full = assemble_constraints(model);
 	// Construct M^T from M. CSR -> CSC transposes
 	const auto m_csc = mtl::sparse::util::csr_to_csc(M_full);
 	// Construct a CSR from that data

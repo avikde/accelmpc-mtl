@@ -1,5 +1,8 @@
 #pragma once
 
+#include <mtl/mat/dense2D.hpp>
+#include <mtl/vec/dense_vector.hpp>
+
 #include <cstddef>
 
 namespace accelmpc {
@@ -14,5 +17,16 @@ template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4> struct M
 	static constexpr std::size_t n_ineq = nh * nu + 2 * nh;
 	static constexpr std::size_t n_constr = n_eq + n_ineq;
 };
+
+// Fixed-size float vector stored inline (no heap allocation).
+template <std::size_t N>
+using StackVec = mtl::vec::dense_vector<
+    float, mtl::vec::parameters<mtl::tag::col_major, mtl::vec::fixed::dimension<N>, mtl::tag::on_stack>>;
+
+// Fixed-size float matrix stored inline (no heap allocation).
+template <std::size_t R, std::size_t C>
+using StackMat = mtl::mat::dense2D<
+    float, mtl::mat::parameters<mtl::tag::row_major, mtl::detail::c_index, mtl::mat::fixed::dimensions<R, C>,
+                                mtl::tag::on_stack>>;
 
 } // namespace accelmpc

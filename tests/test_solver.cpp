@@ -4,7 +4,6 @@
 #include "accelmpc/solver.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -24,30 +23,30 @@ void check(bool ok, const char* what) {
 
 accelmpc::MpcModel<> make_quad_model() {
 	accelmpc::MpcModel<> model{};
-	const double dt = 0.05;
-	for (std::size_t i = 0; i < nx; ++i) model.A[i][i] = 1.0;
+	const float dt = 0.05f;
+	for (std::size_t i = 0; i < nx; ++i) model.A(i, i) = 1.0f;
 	// Position integrates velocity: x, y, z (0..2) <- vx, vy, vz (6..8)
-	model.A[0][6] = dt;
-	model.A[1][7] = dt;
-	model.A[2][8] = dt;
+	model.A(0, 6) = dt;
+	model.A(1, 7) = dt;
+	model.A(2, 8) = dt;
 	// Attitude integrates angular rates: roll, pitch, yaw (3..5) <- wx, wy, wz (9..11)
-	model.A[3][9] = dt;
-	model.A[4][10] = dt;
-	model.A[5][11] = dt;
+	model.A(3, 9) = dt;
+	model.A(4, 10) = dt;
+	model.A(5, 11) = dt;
 	// Gravity coupling from pitch/roll to vx/vy
-	model.A[6][4] = 9.81 * dt;
-	model.A[7][3] = -9.81 * dt;
+	model.A(6, 4) = 9.81f * dt;
+	model.A(7, 3) = -9.81f * dt;
 
 	// Inputs affect vertical velocity and angular rates
-	model.B[8][0] = 0.5;
-	model.B[9][1] = 0.5;
-	model.B[10][2] = 0.5;
-	model.B[11][3] = 0.5;
+	model.B(8, 0) = 0.5f;
+	model.B(9, 1) = 0.5f;
+	model.B(10, 2) = 0.5f;
+	model.B(11, 3) = 0.5f;
 
-	model.q_diag = {10.0, 10.0, 10.0, 5.0, 5.0, 5.0, 1.0, 1.0, 1.0, 0.5, 0.5, 0.5};
-	model.r_diag = {0.1, 0.1, 0.1, 0.1};
-	model.rho_eq = 10.0;
-	model.rho_ineq = 1.0;
+	model.q_diag = accelmpc::StackVec<nx>{10.0f, 10.0f, 10.0f, 5.0f, 5.0f, 5.0f, 1.0f, 1.0f, 1.0f, 0.5f, 0.5f, 0.5f};
+	model.r_diag = accelmpc::StackVec<nu>{0.1f, 0.1f, 0.1f, 0.1f};
+	model.rho_eq = 10.0f;
+	model.rho_ineq = 1.0f;
 	return model;
 }
 
@@ -58,26 +57,27 @@ int main() {
 	const auto cache = accelmpc::build_offline_cache(model);
 	accelmpc::AdmmSolver<> solver(model, cache);
 
-	solver.set_input_bounds({-5.0f, -5.0f, -5.0f, -5.0f}, {5.0f, 5.0f, 5.0f, 5.0f});
+	solver.set_input_bounds(accelmpc::StackVec<nu>{-5.0f, -5.0f, -5.0f, -5.0f},
+	                        accelmpc::StackVec<nu>{5.0f, 5.0f, 5.0f, 5.0f});
 	solver.set_xy_bounds(-2.0f, 2.0f);
 
-	std::array<float, nx> x0{};
-	x0[0] = 0.8f;  // x offset
-	x0[1] = -0.6f; // y offset
-	x0[2] = -0.5f; // z offset
+	accelmpc::StackVec<nx> x0{};
+	x0(0) = 0.8f;  // x offset
+	x0(1) = -0.6f; // y offset
+	x0(2) = -0.5f; // z offset
 
-	std::array<float, nx> x_ref{};
-	std::array<float, nu> u_ref{};
+	accelmpc::StackVec<nx> x_ref{};
+	accelmpc::StackVec<nu> u_ref{};
 
 	solver.solve(x0, x_ref, u_ref, 10);
 	float max_primal_res_10 = 0.0f;
 	for (std::size_t i = 0; i < Cfg::n_constr; ++i)
-		max_primal_res_10 = std::max(max_primal_res_10, std::fabs(solver.mz()[i] - solver.w()[i]));
+		max_primal_res_10 = std::max(max_primal_res_10, std::fabs(solver.mz()(i) - solver.w()(i)));
 
 	solver.solve(x0, x_ref, u_ref, 300);
 	float max_primal_res = 0.0f;
 	for (std::size_t i = 0; i < Cfg::n_constr; ++i)
-		max_primal_res = std::max(max_primal_res, std::fabs(solver.mz()[i] - solver.w()[i]));
+		max_primal_res = std::max(max_primal_res, std::fabs(solver.mz()(i) - solver.w()(i)));
 	std::printf("    max |Mz - w| (10 iters) = %.3e, (310 iters) = %.3e\n", static_cast<double>(max_primal_res_10),
 	            static_cast<double>(max_primal_res));
 	check(max_primal_res < max_primal_res_10 && max_primal_res < 1e-2f, "ADMM primal residual converges");
@@ -85,13 +85,13 @@ int main() {
 	// 2. Box constraints on u_0 are respected.
 	const auto u0 = solver.first_control();
 	bool bounds_ok = true;
-	for (std::size_t j = 0; j < nu; ++j) bounds_ok = bounds_ok && (u0[j] >= -5.01f && u0[j] <= 5.01f);
+	for (std::size_t j = 0; j < nu; ++j) bounds_ok = bounds_ok && (u0(j) >= -5.01f && u0(j) <= 5.01f);
 	check(bounds_ok, "first control u0 respects input bounds");
 
 	// 3. Control drives positive z error (x0[2] = -0.5 -> positive thrust u0[0] > 0).
-	std::printf("    u0 = [%.3f, %.3f, %.3f, %.3f]\n", static_cast<double>(u0[0]), static_cast<double>(u0[1]),
-	            static_cast<double>(u0[2]), static_cast<double>(u0[3]));
-	check(u0[0] > 0.1f, "positive vertical control for negative z error");
+	std::printf("    u0 = [%.3f, %.3f, %.3f, %.3f]\n", static_cast<double>(u0(0)), static_cast<double>(u0(1)),
+	            static_cast<double>(u0(2)), static_cast<double>(u0(3)));
+	check(u0(0) > 0.1f, "positive vertical control for negative z error");
 
 	std::printf(failures == 0 ? "ALL PASSED\n" : "%d CHECK(S) FAILED\n", failures);
 	return failures == 0 ? 0 : 1;
