@@ -57,9 +57,6 @@ int main() {
 
 	std::printf("n_var=%zu n_constr=%zu bandwidth=%zu\n", nv, Cfg::n_constr, bw);
 
-	// // Test
-	// model.
-
 	// 1. L * L^T reproduces the KKT matrix within float32 precision.
 	{
 		// Expand the banded L into a dense matrix. The diagonal is stored as a reciprocal.

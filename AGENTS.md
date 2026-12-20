@@ -9,8 +9,9 @@ This is a minimal implementation of [AccelMPC](https://arxiv.org/html/2609.09380
 
 ## Code Style
 
-- All C++ code must be formatted with `.clang-format` at the repository root. Run `clang-format -i` on any new or modified `.hpp` and `.cpp` files before finishing a change.
+- All C++ code must be formatted with rules in `.clang-format` at the repository root
 - Do not reformat unrelated code or files you did not otherwise touch.
+- MTL5 is checked out next to this directory: `../mtl5/include/mtl`
 
 ```text
 accelmpc-mtl/

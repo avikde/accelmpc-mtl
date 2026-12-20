@@ -14,7 +14,10 @@
 #include <mtl/mat/compressed2D.hpp>
 #include <mtl/operation/mult.hpp>
 #include <mtl/vec/dense_vector.hpp>
+#include <mtl/vec/operators.hpp>
+#include <mtl/debug/expr_tree.hpp>
 
+#include <iostream>
 #include <algorithm>
 #include <cstddef>
 
@@ -80,10 +83,12 @@ template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4> class Ad
 	void solve(const StackVec<nx>& x0, const StackVec<nx>& x_ref, const StackVec<nu>& u_ref,
 	           std::size_t max_iters = 20) {
 		// Initial condition equality rows: x_0 = x0
+		MTL_TREE_DUMP(lb_, std::cout);
 		for (std::size_t i = 0; i < nx; ++i) {
 			lb_(i) = x0(i);
 			ub_(i) = x0(i);
 		}
+		// NOTE: MTL does not have vector slicing for these ^
 
 		// Linear cost vector q = -Q * x_ref, -R * u_ref
 		/// TODO: should these elementwise products use MTL?

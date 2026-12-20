@@ -25,6 +25,7 @@ Build:
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
+To debug, pass `CMAKE_BUILD_TYPE=Debug`.
 To build against a different MTL5 checkout, pass `-DMTL5_SOURCE_DIR=/path/to/mtl5` when configuring.
 
 Test:
