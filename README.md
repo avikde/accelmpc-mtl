@@ -36,6 +36,26 @@ Or run the test binaries directly:
 - `./build/tests/test_offline_cache`: verifies KKT assembly, banded Cholesky extraction, and sliding-window banded substitution.
 - `./build/tests/test_solver`: verifies end-to-end ADMM convergence and constraint satisfaction.
 
+## Python simulation
+
+The C ABI shim in `bindings/accelmpc_c.cpp` exposes the fixed-dimension solver
+behind an opaque handle. It is built as a shared library by default, and `python/accelmpc_ctypes.py` loads it with the standard-library `ctypes` module.
+
+`python/quad_sim.py` runs a closed-loop MuJoCo quadrotor (`python/models/quadrotor.xml`)
+with the MPC at 50 Hz. The MPC model is a hover linearization with state
+`[p, rpy, v, omega]` and input `[thrust deviation, tau_x, tau_y, tau_z]`; the four
+rotor thrusts are recovered by a mixer, saturated, and applied as a net wrench.
+
+```sh
+uv sync                                     # creates .venv with numpy + mujoco
+uv run python python/quad_sim.py            # headless, prints tracking
+uv run python python/quad_sim.py --viewer   # interactive MuJoCo viewer
+uv run python python/test_ctypes.py         # solver wrapper smoke test
+```
+
+`quad_sim.py` also takes `--target X Y Z`, `--iters N`, `--duration S`, and
+`--csv path.csv`.
+
 ## Future Steps
 - **Precision optimization:** Integrate Stillwater Universal (`fixpnt`, `posit`, `cfloat`, `quire`) and Vitis HLS `ap_fixed` to sweep reduced-precision representations and find the minimum bit-width that maintains closed-loop flight stability.
 - **Staged operator mapping:** Add the AccelMPC `staged` $(A, B)$ operator implementation alongside the full sparse matrix version to reduce memory footprint for resource-constrained FPGA targets.
