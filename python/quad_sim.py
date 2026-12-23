@@ -124,7 +124,7 @@ def main():
     if args.viewer:
         from mujoco import viewer as mj_viewer
 
-        viewer = mj_viewer.launch_passive(model, data)
+        viewer = mj_viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False)
 
     steps = int(args.duration / model.opt.timestep)
     log = []
