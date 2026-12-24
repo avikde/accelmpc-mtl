@@ -125,6 +125,13 @@ def main():
         from mujoco import viewer as mj_viewer
 
         viewer = mj_viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False)
+        start = data.qpos[0:3].copy()
+        span = np.linalg.norm(x_ref[0:3] - start)
+        half_width = 0.5 * span + 0.3
+        viewer.cam.lookat[:] = 0.5 * (start + x_ref[0:3])
+        viewer.cam.distance = half_width / (np.tan(np.radians(model.vis.global_.fovy) / 2) * 16 / 9)
+        viewer.cam.azimuth = 90
+        viewer.cam.elevation = -10
 
     steps = int(args.duration / model.opt.timestep)
     log = []
