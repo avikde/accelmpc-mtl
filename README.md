@@ -50,7 +50,10 @@ and `trajectory_generator.py` are copies of `A2R-Lab/ADMM_FPGA/scripts` at commi
 [`6883e4b`](https://github.com/A2R-Lab/ADMM_FPGA/tree/6883e4b3ac66c986665ced692e66b30a7c56e66d/scripts),
 the revision pinned by [AccelMPC](https://github.com/A2R-Lab/AccelMPC)). Nominal plant constants
 match `vitis_projects/ADMM/ADMM_closed_loop_tb.cpp` in that commit; the testbench's plant-mismatch
-knobs (mass, thrust, torque scales, drag, damping) are not used here.
+knobs (mass, thrust, torque scales, damping) are not used here. The one exception is drag: the MPC
+model subtracts `MPC_LINEAR_DRAG_* = 0.12 N/(m/s)` from its velocity dynamics (`-2.5 m/s²` per `1 m/s`
+at `0.048 kg`), so `quad_sim.py` applies that same linear drag to the MuJoCo plant (and disables
+MuJoCo's ~40× weaker passive fluid drag) instead of letting model and plant disagree.
 
 ```sh
 uv sync                                          # creates .venv with numpy, mujoco, autograd, matplotlib

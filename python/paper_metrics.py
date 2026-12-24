@@ -9,26 +9,38 @@ samples are those whose reference lies inside the state box the controller
 enforces, [xy_min - shift, xy_max - shift]. Violations follow ADMM_FPGA
 evaluation/flight_metrics.py: per-axis distance outside the box, taking the max
 over x and y per sample; RMS includes zero-violation samples.
+
+Scoring is restricted to t in [PAD_S, duration) -- i.e. after the
+TRAJ_ENTRY_ZERO_PAD prefix (0.56 s by default) and before the end of the
+pad+period run -- matching the upstream simulation's reported window.
 """
 
 import argparse
 
 import numpy as np
 
-from paper_experiments import EXPERIMENTS
+from paper_experiments import EXPERIMENTS, PAD_S
 
-# Reported in arXiv:2609.09380v2. "star": Sec. IV-D2 (Fig. 7, 1 kHz hardware flight).
-# "figure8": footnote 3 (warm-started simulation, H=27, K=9).
-PAPER = {
-    "figure8": {
-        "rmse_all_cm": 5.673,
-    },
+# Reported in arXiv:2609.09380v2. "star" flight: Sec. IV-D2 (Fig. 7, 1 kHz hardware
+# flight); "figure8": footnote 3 (warm-started simulation, H=27, K=9).
+PAPER_FLIGHT = {
     "star": {
         "feasible_rmse_cm": 14.79,
         "feasible_frac_pct": 48.19,
         "viol_rms_cm": 0.507,
         "viol_max_cm": 3.13,
-        "sim_rmse_cm": 19.5,
+    },
+}
+
+# Upstream ADMM_FPGA simulation values (evaluation/), for direct comparison with
+# this repo's MuJoCo sim over the same [PAD_S, duration) window.
+PAPER_SIM = {
+    "figure8": {
+        "rmse_all_cm": 5.673,
+    },
+    "star": {
+        "feasible_rmse_cm": 19.493,
+        "viol_max_cm": 1.338,
     },
 }
 
@@ -43,6 +55,11 @@ def main():
     t = data["t"]
     pos = data["pos"]
     ref = np.array([exp.reference(ti)[0][0:3] for ti in t])
+
+    # Score only the post-pad window [PAD_S, duration); older logs that end at
+    # FIG8_PERIOD_S are naturally truncated by the t < duration bound.
+    window = (t >= PAD_S) & (t < exp.duration)
+    t, pos, ref = t[window], pos[window], ref[window]
 
     lo = exp.xy_bounds[0] - exp.xy_shift
     hi = exp.xy_bounds[1] - exp.xy_shift
@@ -59,13 +76,15 @@ def main():
         "viol_max_cm": viol.max(),
     }
 
-    paper = PAPER.get(args.experiment, {})
-    print(f"{args.experiment}: {len(t)} samples over {t[-1]:.2f} s, box [{lo:.3f}, {hi:.3f}] m")
-    print(f"{'metric':<20}{'sim':>10}{'paper':>10}")
-    for key in {**metrics, **paper}:
-        sim = f"{metrics[key]:10.3f}" if key in metrics else f"{'-':>10}"
-        ref = f"{paper[key]:10.3f}" if key in paper else f"{'-':>10}"
-        print(f"{key:<20}{sim}{ref}")
+    flight = PAPER_FLIGHT.get(args.experiment, {})
+    paper_sim = PAPER_SIM.get(args.experiment, {})
+    print(f"{args.experiment}: {len(t)} samples over t in [{t[0]:.2f}, {t[-1]:.2f}] s, box [{lo:.3f}, {hi:.3f}] m")
+    print(f"{'metric':<20}{'sim':>10}{'paper_flight':>14}{'paper_sim':>11}")
+    for key in {**metrics, **flight, **paper_sim}:
+        sim_s = f"{metrics[key]:10.3f}" if key in metrics else f"{'-':>10}"
+        flight_s = f"{flight[key]:14.3f}" if key in flight else f"{'-':>14}"
+        psim_s = f"{paper_sim[key]:11.3f}" if key in paper_sim else f"{'-':>11}"
+        print(f"{key:<20}{sim_s}{flight_s}{psim_s}")
 
 
 if __name__ == "__main__":

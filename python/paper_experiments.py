@@ -19,6 +19,12 @@ import trajectory_generator as tg
 LENGTH = round(P.FIG8_PERIOD_S / P.TRAJ_DT)
 CYCLES = tg._cycles_from_period_s(LENGTH, P.TRAJ_DT, P.FIG8_PERIOD_S)
 
+# The entry zero-pad precedes the trajectory period in the reference (see
+# _with_entry_prefix), so each experiment runs pad + period (0.56 + 25.0 =
+# 25.56 s by default) and scoring is restricted to t >= PAD_S (paper_metrics.py).
+PAD_S = P.TRAJ_ENTRY_ZERO_PAD * P.TRAJ_DT
+DURATION_S = P.FIG8_PERIOD_S + PAD_S
+
 # Figure-eight config of upstream evaluation/numerical_accuracy.py (footnote 3's
 # 5.673 cm), which overrides ADMM_TRAJ_AMP_X/Y=1 and ADMM_XY_MIN/MAX=-1/1.
 # Not P.AMP_*/P.XY_*: parameters.py defaults are the star_hold config (amp 2.0 m)
@@ -121,7 +127,7 @@ def _build(name):
     x_ref, u_ref = _with_entry_prefix(x_ref, u_ref)
     return Experiment(
         x_ref=x_ref, u_ref=u_ref, start=tuple(x_ref[0, 0:3]), iters=iters, control_hz=control_hz,
-        duration=P.FIG8_PERIOD_S, xy_bounds=xy_bounds, xy_shift=shift, loop_start=P.TRAJ_ENTRY_ZERO_PAD,
+        duration=DURATION_S, xy_bounds=xy_bounds, xy_shift=shift, loop_start=P.TRAJ_ENTRY_ZERO_PAD,
         horizon=horizon,
     )
 

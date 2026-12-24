@@ -7,7 +7,12 @@
 
 The MPC model, weights, bounds, and references follow the paper (paper_model.py,
 paper_experiments.py). The plant is MuJoCo: it receives the normalized motor commands
-through the paper's mixer, with the paper's mass.
+through the paper's mixer, with the paper's mass. The plant also applies the same
+linear drag the MPC model assumes (parameters.MPC_LINEAR_DRAG_*): MuJoCo's passive
+mesh fluid drag (~-0.04 m/s^2 at 1 m/s) is 40x-60x weaker than the MPC's
+-drag/m*v (-2.5 m/s^2 per 1 m/s at m=0.048 kg), so without it the drone overshoots
+where the MPC expects drag braking. MuJoCo's own fluid drag is disabled to avoid
+double-counting, leaving the explicit linear drag as the only drag in the plant.
 """
 
 import argparse
@@ -18,6 +23,7 @@ import mujoco
 import numpy as np
 
 import paper_model as pm
+import parameters as P
 from accelmpc_ctypes import AccelMpc
 from paper_experiments import EXPERIMENTS, Experiment, setpoint
 
@@ -41,9 +47,17 @@ def main():
 
     model = mujoco.MjModel.from_xml_path(str(XML_PATH))
     model.opt.timestep = PLANT_TIMESTEP
+    # Disable MuJoCo's passive fluid drag; the plant gets the MPC's linear drag
+    # explicitly in the step loop below instead (see module docstring).
+    model.opt.density = 0.0
+    model.opt.viscosity = 0.0
     data = mujoco.MjData(model)
     body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "cf2")
     model.body_mass[body_id] = pm.MASS
+    # Recompute derived inertia quantities (body_subtreemass, ...) for the new mass;
+    # without this MuJoCo keeps using the XML mass (0.027 kg) internally.
+    mujoco.mj_setConst(model, data)
+    drag = np.array([P.MPC_LINEAR_DRAG_XY, P.MPC_LINEAR_DRAG_XY, P.MPC_LINEAR_DRAG_Z])
     decim = round(1.0 / (exp.control_hz * model.opt.timestep))
 
     A, B = pm.mpc_matrices()
@@ -90,8 +104,11 @@ def main():
                 log.append((t, *data.qpos[0:3], *u_abs))
 
             # The viewer's sync() clears xfrc_applied every frame, so re-apply
-            # the held wrench before each physics step.
-            data.xfrc_applied[body_id, 0:3] = wrench_force
+            # the held wrench before each physics step. Add the linear drag the
+            # MPC model assumes, F = -drag * v (world frame, like xfrc_applied;
+            # qvel[0:3] of the free joint is the world linear velocity).
+            drag_force = -drag * data.qvel[0:3]
+            data.xfrc_applied[body_id, 0:3] = wrench_force + drag_force
             data.xfrc_applied[body_id, 3:6] = wrench_torque
             mujoco.mj_step(model, data)
             if viewer is not None:
