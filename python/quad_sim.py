@@ -19,7 +19,7 @@ import numpy as np
 from accelmpc_ctypes import NX, NU, AccelMpc
 
 HERE = Path(__file__).resolve().parent
-XML_PATH = HERE / "models" / "quadrotor.xml"
+XML_PATH = HERE / "models" / "bitcraze_crazyflie_2" / "scene.xml"
 G = 9.81
 
 
@@ -88,7 +88,7 @@ def main():
 
     model = mujoco.MjModel.from_xml_path(str(XML_PATH))
     data = mujoco.MjData(model)
-    body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "quad")
+    body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "cf2")
 
     dt_ctrl = 0.02  # 50 Hz MPC
     decim = max(1, round(dt_ctrl / model.opt.timestep))
@@ -100,9 +100,9 @@ def main():
     q = [10, 10, 10, 5, 5, 5, 1, 1, 1, 0.5, 0.5, 0.5]
     r = [0.1, 0.1, 0.1, 0.1]
 
-    f_max = 2.5  # N per rotor
-    tau_max = 0.05
-    mixer = RotorMixer(arm=0.10, kappa=0.01, f_max=f_max)
+    f_max = 0.0875  # N per rotor (Crazyflie 2: 0.35 N total thrust)
+    tau_max = 0.005
+    mixer = RotorMixer(arm=0.0325, kappa=0.006, f_max=f_max)
 
     mpc = AccelMpc(A, B, q, r, rho_eq=10.0, rho_ineq=1.0)
     mpc.set_input_bounds(

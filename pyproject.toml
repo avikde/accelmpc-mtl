@@ -1,7 +1,7 @@
 [project]
 name = "accelmpc-sim"
 version = "0.1.0"
-description = "MuJoCo quadrotor closed-loop simulation for the AccelMPC ctypes solver"
+description = "MuJoCo Crazyflie 2 closed-loop simulation for the AccelMPC ctypes solver"
 requires-python = ">=3.10"
 dependencies = [
     "mujoco>=3.0",

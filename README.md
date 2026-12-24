@@ -41,7 +41,7 @@ Or run the test binaries directly:
 The C ABI shim in `bindings/accelmpc_c.cpp` exposes the fixed-dimension solver
 behind an opaque handle. It is built as a shared library by default, and `python/accelmpc_ctypes.py` loads it with the standard-library `ctypes` module.
 
-`python/quad_sim.py` runs a closed-loop MuJoCo quadrotor (`python/models/quadrotor.xml`)
+`python/quad_sim.py` runs a closed-loop MuJoCo Bitcraze Crazyflie 2 (`python/models/bitcraze_crazyflie_2/scene.xml`, from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie), MIT)
 with the MPC at 50 Hz. The MPC model is a hover linearization with state
 `[p, rpy, v, omega]` and input `[thrust deviation, tau_x, tau_y, tau_z]`; the four
 rotor thrusts are recovered by a mixer, saturated, and applied as a net wrench.
