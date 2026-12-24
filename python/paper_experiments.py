@@ -26,7 +26,7 @@ class Experiment:
     u_ref: np.ndarray  # (samples, 4), deviation from hover
     start: tuple
     iters: int
-    control_hz: float
+    control_hz: float  # solve rate of the control loop
     duration: float
     xy_bounds: tuple
     xy_shift: float = 0.0
@@ -39,6 +39,12 @@ class Experiment:
     def reference(self, t):
         k = int(t / P.TRAJ_DT) % len(self.x_ref)
         return self.x_ref[k].copy(), self.u_ref[k].copy()
+
+    def window(self, t, horizon):
+        """Reference over the horizon: stage k is the reference at t + k * P.TRAJ_DT, the model step."""
+        k0 = int(t / P.TRAJ_DT)
+        idx = [(k0 + k) % len(self.x_ref) for k in range(horizon + 1)]
+        return self.x_ref[idx].copy(), self.u_ref[idx[:horizon]].copy()
 
 
 def setpoint(target):

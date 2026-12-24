@@ -9,6 +9,7 @@ import sys
 
 from accelmpc_ctypes import NX, NU, AccelMpc
 
+H = 27
 DT = 0.05
 
 
@@ -42,13 +43,18 @@ def check(ok, what):
 
 def main():
     A, B, q, r = quad_model()
-    with AccelMpc(A, B, q, r, rho_eq=10.0, rho_ineq=1.0) as mpc:
+    with AccelMpc(H, A, B, q, r, rho_eq=10.0, rho_ineq=1.0) as mpc:
+        check(mpc.solve_rate_hz == 50.0, "solve rate defaults to 50 Hz")
+        mpc.solve_rate_hz = 100.0
+        check(mpc.solve_rate_hz == 100.0, "solve rate is settable")
+        mpc.solve_rate_hz = 50.0
+
         mpc.set_input_bounds([-5, -5, -5, -5], [5, 5, 5, 5])
         mpc.set_xy_bounds(-2.0, 2.0)
 
         x0 = [0.8, -0.6, -0.5] + [0.0] * (NX - 3)
-        x_ref = [0.0] * NX
-        u_ref = [0.0] * NU
+        x_ref = [[0.0] * NX for _ in range(H + 1)]
+        u_ref = [[0.0] * NU for _ in range(H)]
 
         u0_10 = mpc.solve(x0, x_ref, u_ref, iters=10)
         u0 = mpc.solve(x0, x_ref, u_ref, iters=300)
@@ -57,7 +63,18 @@ def main():
         print(f"    u0(310) = {[round(v, 4) for v in u0]}")
         check(all(-5.01 <= v <= 5.01 for v in u0), "first control respects input bounds")
         check(u0[0] > 0.1, "positive vertical control for negative z error")
-        check(len(mpc.z()) == (27 + 1) * NX + 27 * NU, "primal solution has n_var entries")
+        check(len(mpc.z()) == (H + 1) * NX + H * NU, "primal solution has n_var entries")
+
+    with AccelMpc(20, A, B, q, r, rho_eq=10.0, rho_ineq=1.0) as mpc:
+        check(mpc.horizon == 20, "horizon is taken from the constructor")
+        u0 = mpc.solve(x0, [[0.0] * NX for _ in range(21)], [[0.0] * NU for _ in range(20)], iters=100)
+        check(len(mpc.z()) == 21 * NX + 20 * NU and u0[0] > 0.1, "H=20 instance solves")
+
+    try:
+        AccelMpc(33, A, B, q, r)
+        check(False, "unsupported horizon is rejected")
+    except ValueError:
+        check(True, "unsupported horizon is rejected")
 
     print("ALL PASSED")
 

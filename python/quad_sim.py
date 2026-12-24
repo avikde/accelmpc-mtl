@@ -17,7 +17,7 @@ import mujoco
 import numpy as np
 
 import paper_model as pm
-from accelmpc_ctypes import NH, AccelMpc
+from accelmpc_ctypes import AccelMpc
 from paper_experiments import EXPERIMENTS, Experiment, setpoint
 
 HERE = Path(__file__).resolve().parent
@@ -42,8 +42,6 @@ def main():
 
     exp: Experiment = EXPERIMENTS[args.experiment] if args.experiment else setpoint(args.target)
     duration = args.duration or exp.duration
-    if exp.horizon != NH:
-        print(f"warning: paper uses H={exp.horizon}; library is built for H={NH}")
 
     model = mujoco.MjModel.from_xml_path(str(XML_PATH))
     model.opt.timestep = PLANT_TIMESTEP
@@ -53,7 +51,8 @@ def main():
     decim = round(1.0 / (exp.control_hz * model.opt.timestep))
 
     A, B = pm.mpc_matrices()
-    mpc = AccelMpc(A, B, list(exp.q), list(exp.r), rho_eq=exp.rho_eq, rho_ineq=exp.rho_ineq)
+    mpc = AccelMpc(exp.horizon, A, B, list(exp.q), list(exp.r), rho_eq=exp.rho_eq, rho_ineq=exp.rho_ineq,
+                   solve_rate_hz=exp.control_hz)
     mpc.set_input_bounds(*pm.input_bounds())
     mpc.set_xy_bounds(exp.xy_bounds[0] - exp.xy_shift, exp.xy_bounds[1] - exp.xy_shift)
 
@@ -81,9 +80,10 @@ def main():
         for k in range(steps):
             t = k * model.opt.timestep
             if k % decim == 0:
-                x_ref, u_ref = exp.reference(t)
+                x_traj, u_traj = exp.window(t, mpc.horizon)
+                x_ref = x_traj[0]
                 x = pm.state_from_mujoco(data, body_id)
-                u_dev = np.asarray(mpc.solve(x, x_ref, u_ref, iters=exp.iters))
+                u_dev = np.asarray(mpc.solve(x, x_traj, u_traj, iters=exp.iters))
                 u_abs = np.clip(u_dev + pm.U_HOVER, 0.0, 1.0)
                 thrust, tau = pm.wrench(u_abs)
                 R = rotation(data, body_id)
