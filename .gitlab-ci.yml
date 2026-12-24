@@ -1,0 +1,34 @@
+stages:
+  - build
+  - test
+
+variables:
+  MTL5_REPO_URL: "https://github.com/stillwater-sc/mtl5.git"
+  MTL5_REF: "main"
+  MTL5_DIR: "$CI_PROJECT_DIR/../mtl5"
+  BUILD_TYPE: "Release"
+
+.common:
+  image: ubuntu:24.04
+  before_script:
+    - apt-get update
+    - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential cmake git ca-certificates
+
+build:
+  extends: .common
+  stage: build
+  script:
+    - git clone --branch "$MTL5_REF" "$MTL5_REPO_URL" "$MTL5_DIR"
+    - cmake -S . -B build -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DMTL5_SOURCE_DIR=$MTL5_DIR
+    - cmake --build build -j
+  artifacts:
+    expire_in: 1 day
+    paths:
+      - build/
+
+test:
+  extends: .common
+  stage: test
+  needs: [build]
+  script:
+    - ctest --test-dir build --output-on-failure
