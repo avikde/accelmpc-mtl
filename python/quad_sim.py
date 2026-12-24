@@ -8,11 +8,10 @@
 The MPC model, weights, bounds, and references follow the paper (paper_model.py,
 paper_experiments.py). The plant is MuJoCo: it receives the normalized motor commands
 through the paper's mixer, with the paper's mass (both set in cf2.xml, along with
-zero passive fluid drag). The plant also applies the same linear drag the MPC model
-assumes (parameters.MPC_LINEAR_DRAG_*): MuJoCo's passive mesh fluid drag
-(~-0.04 m/s^2 at 1 m/s) is 40x-60x weaker than the MPC's -drag/m*v
-(-2.5 m/s^2 per 1 m/s at m=0.048 kg), so without it the drone overshoots where the
-MPC expects drag braking. The explicit linear drag is the only drag in the plant.
+zero passive fluid drag). The plant applies linear drag (0.08 N/(m/s) in XY and
+MPC_LINEAR_DRAG_Z in Z, matching ADMM_closed_loop_tb.cpp): MuJoCo's passive mesh
+fluid drag (~-0.04 m/s^2 at 1 m/s) is much weaker than the explicit linear drag,
+so it is disabled and explicit linear drag is the only drag in the plant.
 """
 
 import argparse
@@ -30,6 +29,8 @@ from paper_experiments import EXPERIMENTS, Experiment, setpoint
 HERE = Path(__file__).resolve().parent
 XML_PATH = HERE / "models" / "bitcraze_crazyflie_2" / "scene.xml"
 PLANT_TIMESTEP = 0.001
+# Upstream ADMM_closed_loop_tb.cpp SimConfig::linear_drag_xy.
+PLANT_LINEAR_DRAG_XY = 0.08
 
 
 def main():
@@ -52,7 +53,7 @@ def main():
     # mj_setConst) is needed here.
     data = mujoco.MjData(model)
     body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "cf2")
-    drag = np.array([P.MPC_LINEAR_DRAG_XY, P.MPC_LINEAR_DRAG_XY, P.MPC_LINEAR_DRAG_Z])
+    drag = np.array([PLANT_LINEAR_DRAG_XY, PLANT_LINEAR_DRAG_XY, P.MPC_LINEAR_DRAG_Z])
     decim = round(1.0 / (exp.control_hz * model.opt.timestep))
 
     A, B = pm.mpc_matrices()
@@ -99,9 +100,9 @@ def main():
                 log.append((t, *data.qpos[0:3], *u_abs))
 
             # The viewer's sync() clears xfrc_applied every frame, so re-apply
-            # the held wrench before each physics step. Add the linear drag the
-            # MPC model assumes, F = -drag * v (world frame, like xfrc_applied;
-            # qvel[0:3] of the free joint is the world linear velocity).
+            # the held wrench before each physics step. Add the explicit linear
+            # drag F = -drag * v (world frame, like xfrc_applied; qvel[0:3] of
+            # the free joint is the world linear velocity).
             drag_force = -drag * data.qvel[0:3]
             data.xfrc_applied[body_id, 0:3] = wrench_force + drag_force
             data.xfrc_applied[body_id, 3:6] = wrench_torque

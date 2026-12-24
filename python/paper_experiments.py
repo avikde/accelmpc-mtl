@@ -12,7 +12,6 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-
 import parameters as P
 import trajectory_generator as tg
 
@@ -82,6 +81,16 @@ def setpoint(target):
     )
 
 
+def _position_only(x_ref, u_ref):
+    # Match production build_traj_q_packed (xyz_cols=3): the linear cost
+    # q = -Q*x_ref, -R*u_ref is nonzero only on xyz, so the non-position
+    # reference states and the input feedforward are discarded. The solver's
+    # quadratic Q/R are unchanged (they still regularize toward hover).
+    x_ref = x_ref.copy()
+    x_ref[:, 3:] = 0.0
+    return x_ref, np.zeros_like(u_ref)
+
+
 def _with_entry_prefix(x_ref, u_ref):
     # Upstream main() prepends TRAJ_ENTRY_ZERO_PAD zero samples to the reference and input.
     if P.TRAJ_WARMSTART_PAD != 0:
@@ -124,6 +133,7 @@ def _build(name):
         # Constrained star, 1 kHz, H=27, K=ADMM_ITERATIONS (docs/flight-configurations.md).
         x_ref, u_ref, shift = _star()
         iters, control_hz, horizon, xy_bounds = P.ADMM_ITERATIONS, 1000.0, P.HORIZON_LENGTH, (P.XY_MIN, P.XY_MAX)
+    x_ref, u_ref = _position_only(x_ref, u_ref)
     x_ref, u_ref = _with_entry_prefix(x_ref, u_ref)
     return Experiment(
         x_ref=x_ref, u_ref=u_ref, start=tuple(x_ref[0, 0:3]), iters=iters, control_hz=control_hz,
