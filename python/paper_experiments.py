@@ -19,6 +19,13 @@ import trajectory_generator as tg
 LENGTH = round(P.FIG8_PERIOD_S / P.TRAJ_DT)
 CYCLES = tg._cycles_from_period_s(LENGTH, P.TRAJ_DT, P.FIG8_PERIOD_S)
 
+# Figure-eight config of upstream evaluation/numerical_accuracy.py (footnote 3's
+# 5.673 cm), which overrides ADMM_TRAJ_AMP_X/Y=1 and ADMM_XY_MIN/MAX=-1/1.
+# Not P.AMP_*/P.XY_*: parameters.py defaults are the star_hold config (amp 2.0 m)
+# and both experiments are built in one process, so figure8 needs its own values.
+FIG8_AMP_X = FIG8_AMP_Y = 1.0
+FIG8_XY_BOUNDS = (-1.0, 1.0)
+
 
 def _sample(t):
     # Floor with a tolerance so t = k * TRAJ_DT maps to sample k despite float rounding.
@@ -95,7 +102,7 @@ def _star():
 
 def _figure_eight():
     x_ref, u_ref = tg.generate_figure8_rollout_trajectory(
-        length=LENGTH, dt=P.TRAJ_DT, amp_x=P.AMP_X, amp_y=P.AMP_Y, z0=P.Z0, cycles=CYCLES,
+        length=LENGTH, dt=P.TRAJ_DT, amp_x=FIG8_AMP_X, amp_y=FIG8_AMP_Y, z0=P.Z0, cycles=CYCLES,
     )
     return x_ref, u_ref, 0.0
 
@@ -103,9 +110,10 @@ def _figure_eight():
 def _build(name):
     if name == "figure8":
         # Figure-eight, H=27, K=9: the warm-started simulation in arXiv:2609.09380v2 footnote 3.
-        # Control rate (1 kHz) and XY box (-10, 10) are ASSUMPTIONs; the paper gives neither.
+        # Amplitude 1 m and XY box [-1, 1] are upstream numerical_accuracy.py's overrides
+        # (FIG8_AMP_*/FIG8_XY_BOUNDS above); control rate (1 kHz) is an ASSUMPTION.
         x_ref, u_ref, shift = _figure_eight()
-        iters, control_hz, horizon, xy_bounds = 9, 1000.0, P.HORIZON_LENGTH, (-10.0, 10.0)
+        iters, control_hz, horizon, xy_bounds = 9, 1000.0, P.HORIZON_LENGTH, FIG8_XY_BOUNDS
     else:
         # Constrained star, 1 kHz, H=27, K=ADMM_ITERATIONS (docs/flight-configurations.md).
         x_ref, u_ref, shift = _star()
