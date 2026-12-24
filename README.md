@@ -42,19 +42,22 @@ The C ABI shim in `bindings/accelmpc_c.cpp` exposes the fixed-dimension solver
 behind an opaque handle. It is built as a shared library by default, and `python/accelmpc_ctypes.py` loads it with the standard-library `ctypes` module.
 
 `python/quad_sim.py` runs a closed-loop MuJoCo Bitcraze Crazyflie 2 (`python/models/bitcraze_crazyflie_2/scene.xml`, from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie), MIT)
-with the MPC at 50 Hz. The MPC model is a hover linearization with state
-`[p, rpy, v, omega]` and input `[thrust deviation, tau_x, tau_y, tau_z]`; the four
-rotor thrusts are recovered by a mixer, saturated, and applied as a net wrench.
+with the MPC model of the AccelMPC paper. The state is `[p, rp, v, omega]` with a
+Gibbs attitude `rp`, and the input is normalized motor commands in `[0, 1]`, solved
+as deviations from hover. `paper_model.py` assembles the linearized model, and the
+motor commands go through the paper's mixer (`crazyflie_model.py`, `parameters.py`,
+and `trajectory_generator.py` are copied from `A2R-Lab/ADMM_FPGA/scripts`).
 
 ```sh
-uv sync                                     # creates .venv with numpy + mujoco
-uv run python python/quad_sim.py            # headless, prints tracking
-uv run python python/quad_sim.py --viewer   # interactive MuJoCo viewer
-uv run python python/test_ctypes.py         # solver wrapper smoke test
+uv sync                                          # creates .venv with numpy, mujoco, autograd, matplotlib
+uv run python python/quad_sim.py                 # hold a setpoint, prints tracking
+uv run python python/quad_sim.py --experiment fig6   # paper Fig. 6 (figure-eight, 500 Hz)
+uv run python python/quad_sim.py --experiment fig7   # paper Fig. 7 (constrained star, 1 kHz)
+uv run python python/quad_sim.py --viewer       # interactive MuJoCo viewer
+uv run python python/test_ctypes.py             # solver wrapper smoke test
 ```
 
-`quad_sim.py` also takes `--target X Y Z`, `--iters N`, `--duration S`, and
-`--csv path.csv`.
+`quad_sim.py` also takes `--target X Y Z`, `--duration S`, and `--csv path.csv`.
 
 ## Future Steps
 - **Precision optimization:** Integrate Stillwater Universal (`fixpnt`, `posit`, `cfloat`, `quire`) and Vitis HLS `ap_fixed` to sweep reduced-precision representations and find the minimum bit-width that maintains closed-loop flight stability.

@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "MuJoCo Crazyflie 2 closed-loop simulation for the AccelMPC ctypes solver"
 requires-python = ">=3.10"
 dependencies = [
+    "autograd>=1.9.1",
+    "matplotlib>=3.10.9",
     "mujoco>=3.0",
     "numpy>=1.24",
 ]
