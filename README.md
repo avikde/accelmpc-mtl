@@ -46,7 +46,11 @@ with the MPC model of the AccelMPC paper. The state is `[p, rp, v, omega]` with 
 Gibbs attitude `rp`, and the input is normalized motor commands in `[0, 1]`, solved
 as deviations from hover. `paper_model.py` assembles the linearized model, and the
 motor commands go through the paper's mixer (`crazyflie_model.py`, `parameters.py`,
-and `trajectory_generator.py` are copied from `A2R-Lab/ADMM_FPGA/scripts`).
+and `trajectory_generator.py` are byte-identical copies of `A2R-Lab/ADMM_FPGA/scripts` at commit
+[`6883e4b`](https://github.com/A2R-Lab/ADMM_FPGA/tree/6883e4b3ac66c986665ced692e66b30a7c56e66d/scripts),
+the revision pinned by [AccelMPC](https://github.com/A2R-Lab/AccelMPC)). Nominal plant constants
+match `vitis_projects/ADMM/ADMM_closed_loop_tb.cpp` in that commit; the testbench's plant-mismatch
+knobs (mass, thrust, torque scales, drag, damping) are not used here.
 
 ```sh
 uv sync                                          # creates .venv with numpy, mujoco, autograd, matplotlib

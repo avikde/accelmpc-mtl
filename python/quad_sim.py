@@ -3,7 +3,7 @@
 
     .venv/bin/python python/quad_sim.py --experiment fig7            # headless
     .venv/bin/python python/quad_sim.py --experiment fig6 --viewer   # interactive viewer
-    .venv/bin/python python/quad_sim.py --target 1 0 1               # hold a setpoint
+    .venv/bin/python python/quad_sim.py --target 1 0 0               # hold a setpoint
 
 The MPC model, weights, bounds, and references follow the paper (paper_model.py,
 paper_experiments.py). The plant is MuJoCo: it receives the normalized motor commands
@@ -31,7 +31,7 @@ def main():
     parser.add_argument("--duration", type=float, default=None, help="simulated seconds")
     parser.add_argument("--viewer", action="store_true", help="open the MuJoCo viewer")
     parser.add_argument("--out", type=Path, default=None, help="write the trajectory to this .npz file")
-    parser.add_argument("--target", type=float, nargs=3, default=[1.0, 0.0, 1.0], metavar=("X", "Y", "Z"),
+    parser.add_argument("--target", type=float, nargs=3, default=[1.0, 0.0, 0.0], metavar=("X", "Y", "Z"),
                         help="position setpoint when no experiment is selected")
     parser.add_argument("--experiment", choices=sorted(EXPERIMENTS), default=None,
                         help="paper experiment (Fig. 6 or 7)")

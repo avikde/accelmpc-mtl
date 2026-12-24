@@ -8,6 +8,7 @@ github.com/A2R-Lab/ADMM_FPGA/scripts. Items marked ASSUMPTION are not stated in 
 paper or those scripts.
 """
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -15,9 +16,13 @@ import numpy as np
 import parameters as P
 import trajectory_generator as tg
 
-HOVER_ALTITUDE = 1.2  # quad_sim start height (ASSUMPTION for the paper's z0 = 0)
 LENGTH = round(P.FIG8_PERIOD_S / P.TRAJ_DT)
 CYCLES = tg._cycles_from_period_s(LENGTH, P.TRAJ_DT, P.FIG8_PERIOD_S)
+
+
+def _sample(t):
+    # Floor with a tolerance so t = k * TRAJ_DT maps to sample k despite float rounding.
+    return math.floor(t / P.TRAJ_DT + 1e-9)
 
 
 @dataclass(frozen=True)
@@ -30,20 +35,27 @@ class Experiment:
     duration: float
     xy_bounds: tuple
     xy_shift: float = 0.0
+    loop_start: int = 0  # first sample repeated after the end, as in upstream build_traj_*_packed
     horizon: int = P.HORIZON_LENGTH
     rho_eq: float = P.RHO_EQ_PARAM
     rho_ineq: float = P.RHO_INEQ_PARAM
     q: tuple = tuple(P.Q_DIAG)
     r: tuple = tuple(P.R_DIAG)
 
+    def _index(self, k):
+        n = len(self.x_ref)
+        if k < n:
+            return k
+        return self.loop_start + (k - n) % (n - self.loop_start)
+
     def reference(self, t):
-        k = int(t / P.TRAJ_DT) % len(self.x_ref)
+        k = self._index(_sample(t))
         return self.x_ref[k].copy(), self.u_ref[k].copy()
 
     def window(self, t, horizon):
         """Reference over the horizon: stage k is the reference at t + k * P.TRAJ_DT, the model step."""
-        k0 = int(t / P.TRAJ_DT)
-        idx = [(k0 + k) % len(self.x_ref) for k in range(horizon + 1)]
+        k0 = _sample(t)
+        idx = [self._index(k0 + k) for k in range(horizon + 1)]
         return self.x_ref[idx].copy(), self.u_ref[idx[:horizon]].copy()
 
 
@@ -52,14 +64,25 @@ def setpoint(target):
     x_ref = np.zeros((1, 12))
     x_ref[0, 0:3] = target
     return Experiment(
-        x_ref=x_ref, u_ref=np.zeros((1, 4)), start=(0.0, 0.0, HOVER_ALTITUDE),
+        x_ref=x_ref, u_ref=np.zeros((1, 4)), start=(0.0, 0.0, P.Z0),
         iters=P.ADMM_ITERATIONS, control_hz=1000.0, duration=8.0, xy_bounds=(P.XY_MIN, P.XY_MAX),
+    )
+
+
+def _with_entry_prefix(x_ref, u_ref):
+    # Upstream main() prepends TRAJ_ENTRY_ZERO_PAD zero samples to the reference and input.
+    if P.TRAJ_WARMSTART_PAD != 0:
+        raise ValueError("TRAJ_WARMSTART_PAD is not supported by this experiment setup")
+    pad = P.TRAJ_ENTRY_ZERO_PAD
+    return (
+        np.vstack([np.zeros((pad, x_ref.shape[1])), x_ref]),
+        np.vstack([np.zeros((pad, u_ref.shape[1])), u_ref]),
     )
 
 
 def _star():
     x_ref, u_ref = tg.generate_planar_shape_rollout_trajectory(
-        length=LENGTH, dt=P.TRAJ_DT, amp_x=P.AMP_X, amp_y=P.AMP_Y, z0=HOVER_ALTITUDE, cycles=CYCLES,
+        length=LENGTH, dt=P.TRAJ_DT, amp_x=P.AMP_X, amp_y=P.AMP_Y, z0=P.Z0, cycles=CYCLES,
         shape="star_hold", square_sharpness=P.SQUARE_SHARPNESS, star_points=P.STAR_POINTS,
         star_inner_ratio=P.STAR_INNER_RATIO, star_inner_hold=P.STAR_INNER_HOLD,
         rose_petals=P.ROSE_PETALS, rose_mod=P.ROSE_MOD, chicane_mix=P.CHICANE_MIX,
@@ -72,24 +95,26 @@ def _star():
 
 def _figure_eight():
     x_ref, u_ref = tg.generate_figure8_rollout_trajectory(
-        length=LENGTH, dt=P.TRAJ_DT, amp_x=P.AMP_X, amp_y=P.AMP_Y, z0=HOVER_ALTITUDE, cycles=CYCLES,
+        length=LENGTH, dt=P.TRAJ_DT, amp_x=P.AMP_X, amp_y=P.AMP_Y, z0=P.Z0, cycles=CYCLES,
     )
     return x_ref, u_ref, 0.0
 
 
 def _build(name):
     if name == "fig6":
-        # Paper: 500 Hz, H=20, K=28, unconstrained. The XY box is ASSUMPTION (widened).
+        # Figure-eight, 500 Hz, H=20, K=28 (docs/flight-configurations.md). Unconstrained in the
+        # paper, but no XY box is given: (-10, 10) is ASSUMPTION, chosen to exceed the 2 m amplitude.
         x_ref, u_ref, shift = _figure_eight()
-        return Experiment(
-            x_ref=x_ref, u_ref=u_ref, start=tuple(x_ref[0, 0:3]), iters=28, control_hz=500.0,
-            duration=P.FIG8_PERIOD_S, xy_bounds=(-10.0, 10.0), xy_shift=shift, horizon=20,
-        )
-    # fig7: 1 kHz, H=27, K=9, static XY box, star reference.
-    x_ref, u_ref, shift = _star()
+        iters, control_hz, horizon, xy_bounds = 28, 500.0, 20, (-10.0, 10.0)
+    else:
+        # Constrained star, 1 kHz, H=27, K=ADMM_ITERATIONS (docs/flight-configurations.md).
+        x_ref, u_ref, shift = _star()
+        iters, control_hz, horizon, xy_bounds = P.ADMM_ITERATIONS, 1000.0, P.HORIZON_LENGTH, (P.XY_MIN, P.XY_MAX)
+    x_ref, u_ref = _with_entry_prefix(x_ref, u_ref)
     return Experiment(
-        x_ref=x_ref, u_ref=u_ref, start=tuple(x_ref[0, 0:3]), iters=9, control_hz=1000.0,
-        duration=P.FIG8_PERIOD_S, xy_bounds=(P.XY_MIN, P.XY_MAX), xy_shift=shift,
+        x_ref=x_ref, u_ref=u_ref, start=tuple(x_ref[0, 0:3]), iters=iters, control_hz=control_hz,
+        duration=P.FIG8_PERIOD_S, xy_bounds=xy_bounds, xy_shift=shift, loop_start=P.TRAJ_ENTRY_ZERO_PAD,
+        horizon=horizon,
     )
 
 
