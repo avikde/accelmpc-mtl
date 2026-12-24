@@ -7,12 +7,12 @@
 
 The MPC model, weights, bounds, and references follow the paper (paper_model.py,
 paper_experiments.py). The plant is MuJoCo: it receives the normalized motor commands
-through the paper's mixer, with the paper's mass. The plant also applies the same
-linear drag the MPC model assumes (parameters.MPC_LINEAR_DRAG_*): MuJoCo's passive
-mesh fluid drag (~-0.04 m/s^2 at 1 m/s) is 40x-60x weaker than the MPC's
--drag/m*v (-2.5 m/s^2 per 1 m/s at m=0.048 kg), so without it the drone overshoots
-where the MPC expects drag braking. MuJoCo's own fluid drag is disabled to avoid
-double-counting, leaving the explicit linear drag as the only drag in the plant.
+through the paper's mixer, with the paper's mass (both set in cf2.xml, along with
+zero passive fluid drag). The plant also applies the same linear drag the MPC model
+assumes (parameters.MPC_LINEAR_DRAG_*): MuJoCo's passive mesh fluid drag
+(~-0.04 m/s^2 at 1 m/s) is 40x-60x weaker than the MPC's -drag/m*v
+(-2.5 m/s^2 per 1 m/s at m=0.048 kg), so without it the drone overshoots where the
+MPC expects drag braking. The explicit linear drag is the only drag in the plant.
 """
 
 import argparse
@@ -47,16 +47,11 @@ def main():
 
     model = mujoco.MjModel.from_xml_path(str(XML_PATH))
     model.opt.timestep = PLANT_TIMESTEP
-    # Disable MuJoCo's passive fluid drag; the plant gets the MPC's linear drag
-    # explicitly in the step loop below instead (see module docstring).
-    model.opt.density = 0.0
-    model.opt.viscosity = 0.0
+    # Mass (0.048 kg, paper value, in sync with pm.MASS) and zero passive fluid
+    # drag are set in cf2.xml itself, so no runtime model mutation (and no
+    # mj_setConst) is needed here.
     data = mujoco.MjData(model)
     body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "cf2")
-    model.body_mass[body_id] = pm.MASS
-    # Recompute derived inertia quantities (body_subtreemass, ...) for the new mass;
-    # without this MuJoCo keeps using the XML mass (0.027 kg) internally.
-    mujoco.mj_setConst(model, data)
     drag = np.array([P.MPC_LINEAR_DRAG_XY, P.MPC_LINEAR_DRAG_XY, P.MPC_LINEAR_DRAG_Z])
     decim = round(1.0 / (exp.control_hz * model.opt.timestep))
 
