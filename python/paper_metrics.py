@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Tracking metrics for a quad_sim.py .npz log, compared with AccelMPC paper Figs. 6-7.
 
-    uv run python python/quad_sim.py --experiment fig7 --out build/fig7.npz
-    uv run python python/paper_metrics.py build/fig7.npz --experiment fig7
+    uv run python python/quad_sim.py --experiment star      # writes star.npz
+    uv run python python/paper_metrics.py --experiment star  # reads star.npz
 
 Position error is measured against the reference at each logged time. Feasible
 samples are those whose reference lies inside the state box the controller
@@ -12,15 +12,18 @@ over x and y per sample; RMS includes zero-violation samples.
 """
 
 import argparse
-from pathlib import Path
 
 import numpy as np
 
 from paper_experiments import EXPERIMENTS
 
-# Reported in arXiv:2609.09380v2, Sec. IV-D2 (Fig. 7 is the 1 kHz hardware flight).
+# Reported in arXiv:2609.09380v2. "star": Sec. IV-D2 (Fig. 7, 1 kHz hardware flight).
+# "figure8": footnote 3 (warm-started simulation, H=27, K=9).
 PAPER = {
-    "fig7": {
+    "figure8": {
+        "rmse_all_cm": 5.673,
+    },
+    "star": {
         "feasible_rmse_cm": 14.79,
         "feasible_frac_pct": 48.19,
         "viol_rms_cm": 0.507,
@@ -32,12 +35,11 @@ PAPER = {
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("log", type=Path)
     parser.add_argument("--experiment", choices=sorted(EXPERIMENTS), required=True)
     args = parser.parse_args()
 
     exp = EXPERIMENTS[args.experiment]
-    data = np.load(args.log)
+    data = np.load(f"{args.experiment}.npz")
     t = data["t"]
     pos = data["pos"]
     ref = np.array([exp.reference(ti)[0][0:3] for ti in t])

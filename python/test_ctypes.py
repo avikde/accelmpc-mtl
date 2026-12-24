@@ -65,11 +65,6 @@ def main():
         check(u0[0] > 0.1, "positive vertical control for negative z error")
         check(len(mpc.z()) == (H + 1) * NX + H * NU, "primal solution has n_var entries")
 
-    with AccelMpc(20, A, B, q, r, rho_eq=10.0, rho_ineq=1.0) as mpc:
-        check(mpc.horizon == 20, "horizon is taken from the constructor")
-        u0 = mpc.solve(x0, [[0.0] * NX for _ in range(21)], [[0.0] * NU for _ in range(20)], iters=100)
-        check(len(mpc.z()) == 21 * NX + 20 * NU and u0[0] > 0.1, "H=20 instance solves")
-
     try:
         AccelMpc(33, A, B, q, r)
         check(False, "unsupported horizon is rejected")

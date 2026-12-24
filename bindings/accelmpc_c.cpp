@@ -109,10 +109,9 @@ template <std::size_t NH> std::unique_ptr<SolverBase> make_handle(const Inputs& 
 	return std::make_unique<Handle<NH>>(in);
 }
 
-// Horizons compiled into the library (fig6: H=20, fig7: H=27). Add a case to support another H.
+// Horizons compiled into the library (H=27: figure8 and star). Add a case to support another H.
 std::unique_ptr<SolverBase> make_solver(int nh, const Inputs& in) {
 	switch (nh) {
-	case 20: return make_handle<20>(in);
 	case 27: return make_handle<27>(in);
 	default: return nullptr;
 	}

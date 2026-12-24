@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Closed-loop MuJoCo Crazyflie 2 driven by the AccelMPC ADMM solver via ctypes.
 
-    .venv/bin/python python/quad_sim.py --experiment fig7            # headless
-    .venv/bin/python python/quad_sim.py --experiment fig6 --viewer   # interactive viewer
+    .venv/bin/python python/quad_sim.py --experiment star            # headless
+    .venv/bin/python python/quad_sim.py --experiment figure8 --viewer   # interactive viewer
     .venv/bin/python python/quad_sim.py --target 1 0 0               # hold a setpoint
 
 The MPC model, weights, bounds, and references follow the paper (paper_model.py,
@@ -30,11 +30,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--duration", type=float, default=None, help="simulated seconds")
     parser.add_argument("--viewer", action="store_true", help="open the MuJoCo viewer")
-    parser.add_argument("--out", type=Path, default=None, help="write the trajectory to this .npz file")
     parser.add_argument("--target", type=float, nargs=3, default=[1.0, 0.0, 0.0], metavar=("X", "Y", "Z"),
                         help="position setpoint when no experiment is selected")
     parser.add_argument("--experiment", choices=sorted(EXPERIMENTS), default=None,
-                        help="paper experiment (Fig. 6 or 7)")
+                        help="paper experiment: figure8 (Fig. 6) or star (Fig. 7)")
     args = parser.parse_args()
 
     exp: Experiment = EXPERIMENTS.get(args.experiment) or setpoint(args.target)
@@ -104,9 +103,9 @@ def main():
     final = np.linalg.norm(data.qpos[0:3] - x_ref[0:3])
     print(f"final position error: {final:.4f} m")
 
-    if args.out is not None:
+    if args.experiment is not None:
         log = np.asarray(log)
-        np.savez(args.out, t=log[:, 0], pos=log[:, 1:4], u=log[:, 4:8])
+        np.savez(f"{args.experiment}.npz", t=log[:, 0], pos=log[:, 1:4], u=log[:, 4:8])
 
 
 if __name__ == "__main__":

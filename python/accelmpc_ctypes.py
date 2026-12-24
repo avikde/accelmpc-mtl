@@ -28,7 +28,7 @@ from pathlib import Path
 
 NX = 12
 NU = 4
-SUPPORTED_HORIZONS = (20, 27)  # fig6 and fig7 horizons
+SUPPORTED_HORIZONS = (27,)  # figure8 and star horizon
 DEFAULT_SOLVE_RATE_HZ = 50.0
 
 _FloatPtr = ctypes.POINTER(ctypes.c_float)

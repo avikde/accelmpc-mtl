@@ -1,7 +1,7 @@
 """Closed-loop experiments of the AccelMPC paper (arXiv:2609.09380), Figs. 6 and 7.
 
-    uv run python python/quad_sim.py --experiment fig6
-    uv run python python/quad_sim.py --experiment fig7
+    uv run python python/quad_sim.py --experiment figure8
+    uv run python python/quad_sim.py --experiment star
 
 References come from trajectory_generator.py and parameters.py in
 github.com/A2R-Lab/ADMM_FPGA/scripts. Items marked ASSUMPTION are not stated in the
@@ -101,11 +101,11 @@ def _figure_eight():
 
 
 def _build(name):
-    if name == "fig6":
-        # Figure-eight, 500 Hz, H=20, K=28 (docs/flight-configurations.md). Unconstrained in the
-        # paper, but no XY box is given: (-10, 10) is ASSUMPTION, chosen to exceed the 2 m amplitude.
+    if name == "figure8":
+        # Figure-eight, H=27, K=9: the warm-started simulation in arXiv:2609.09380v2 footnote 3.
+        # Control rate (1 kHz) and XY box (-10, 10) are ASSUMPTIONs; the paper gives neither.
         x_ref, u_ref, shift = _figure_eight()
-        iters, control_hz, horizon, xy_bounds = 28, 500.0, 20, (-10.0, 10.0)
+        iters, control_hz, horizon, xy_bounds = 9, 1000.0, P.HORIZON_LENGTH, (-10.0, 10.0)
     else:
         # Constrained star, 1 kHz, H=27, K=ADMM_ITERATIONS (docs/flight-configurations.md).
         x_ref, u_ref, shift = _star()
@@ -118,4 +118,4 @@ def _build(name):
     )
 
 
-EXPERIMENTS = {name: _build(name) for name in ("fig6", "fig7")}
+EXPERIMENTS = {name: _build(name) for name in ("figure8", "star")}
