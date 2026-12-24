@@ -1,7 +1,7 @@
 <mujoco model="cf2">
-  <!-- density/viscosity 0: no passive fluid drag. The MPC's linear drag
-       (-MPC_LINEAR_DRAG/m * v, -2.5/s at hover mass) is applied explicitly in
-       quad_sim.py instead, so model and plant drag agree exactly. -->
+  <!-- density/viscosity 0: no passive fluid drag. Explicit linear drag
+       (0.08 XY, 0.12 Z, matching ADMM_closed_loop_tb.cpp) is applied in
+       quad_sim.py instead. -->
   <option integrator="RK4" density="0" viscosity="0"/>
 
   <compiler inertiafromgeom="false" meshdir="assets" autolimits="true"/>

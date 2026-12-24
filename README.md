@@ -17,7 +17,7 @@ Minimal [AccelMPC](https://arxiv.org/html/2609.09380v2) implementation with [MTL
 
 Get MTL5 (shallow clone next to this repo):
 ```sh
-git clone --branch v5.29.0 --depth 1 https://github.com/stillwater-sc/mtl5.git ../mtl5
+git clone --depth 1 https://github.com/stillwater-sc/mtl5.git ../mtl5
 ```
 
 Build:
@@ -52,8 +52,8 @@ the revision pinned by [AccelMPC](https://github.com/A2R-Lab/AccelMPC)). Nominal
 match `vitis_projects/ADMM/ADMM_closed_loop_tb.cpp` in that commit; the testbench's plant-mismatch
 knobs (mass, thrust, torque scales, damping) are not used here. The one exception is drag: the MPC
 model subtracts `MPC_LINEAR_DRAG_* = 0.12 N/(m/s)` from its velocity dynamics (`-2.5 m/s²` per `1 m/s`
-at `0.048 kg`), so `quad_sim.py` applies that same linear drag to the MuJoCo plant (and disables
-MuJoCo's ~40× weaker passive fluid drag) instead of letting model and plant disagree.
+at `0.048 kg`), while `quad_sim.py` applies upstream `ADMM_closed_loop_tb.cpp`'s linear drag
+(`0.08 N/(m/s)` in XY, `0.12 N/(m/s)` in Z) and disables MuJoCo's ~40× weaker passive fluid drag.
 
 ```sh
 uv sync                                          # creates .venv with numpy, mujoco, autograd, matplotlib
@@ -69,13 +69,14 @@ uv run python python/test_ctypes.py             # solver wrapper smoke test
 Run a paper experiment, then compare its tracking metrics with the paper's reported values:
 
 - figure8: figure-eight, H=27, K=9 (paper Fig. 6 setup, footnote 3)
-```sh
-uv run python python/quad_sim.py --experiment figure8
-uv run python python/paper_metrics.py --experiment figure8
-```
 - star: constrained star 1 kHz (paper Fig. 7)
 ```sh
+uv run python python/quad_sim.py --experiment figure8
 uv run python python/quad_sim.py --experiment star
+```
+- print results:
+```sh
+uv run python python/paper_metrics.py --experiment figure8
 uv run python python/paper_metrics.py --experiment star
 ```
 
