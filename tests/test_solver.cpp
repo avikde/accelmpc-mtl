@@ -13,6 +13,7 @@ namespace {
 using Cfg = accelmpc::MpcConfig<>;
 constexpr std::size_t nx = 12;
 constexpr std::size_t nu = 4;
+constexpr std::size_t nh = 27;
 
 int failures = 0;
 
@@ -66,8 +67,8 @@ int main() {
 	x0(1) = -0.6f; // y offset
 	x0(2) = -0.5f; // z offset
 
-	accelmpc::StackVec<nx> x_ref{};
-	accelmpc::StackVec<nu> u_ref{};
+	float x_ref[(nh + 1) * nx] = {};
+	float u_ref[nh * nu] = {};
 
 	solver.solve(x0, x_ref, u_ref, 10);
 	float max_primal_res_10 = 0.0f;

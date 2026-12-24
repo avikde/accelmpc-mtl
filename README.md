@@ -36,6 +36,49 @@ Or run the test binaries directly:
 - `./build/tests/test_offline_cache`: verifies KKT assembly, banded Cholesky extraction, and sliding-window banded substitution.
 - `./build/tests/test_solver`: verifies end-to-end ADMM convergence and constraint satisfaction.
 
+## Python simulation
+
+The C ABI shim in `bindings/accelmpc_c.cpp` exposes the fixed-dimension solver
+behind an opaque handle. It is built as a shared library by default, and `python/accelmpc_ctypes.py` loads it with the standard-library `ctypes` module.
+
+`python/quad_sim.py` runs a closed-loop MuJoCo Bitcraze Crazyflie 2 (`python/models/bitcraze_crazyflie_2/scene.xml`, from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie), MIT)
+with the MPC model of the AccelMPC paper. The state is `[p, rp, v, omega]` with a
+Gibbs attitude `rp`, and the input is normalized motor commands in `[0, 1]`, solved
+as deviations from hover. `paper_model.py` assembles the linearized model, and the
+motor commands go through the paper's mixer (`crazyflie_model.py`, `parameters.py`,
+and `trajectory_generator.py` are copies of `A2R-Lab/ADMM_FPGA/scripts` at commit
+[`6883e4b`](https://github.com/A2R-Lab/ADMM_FPGA/tree/6883e4b3ac66c986665ced692e66b30a7c56e66d/scripts),
+the revision pinned by [AccelMPC](https://github.com/A2R-Lab/AccelMPC)). Nominal plant constants
+match `vitis_projects/ADMM/ADMM_closed_loop_tb.cpp` in that commit; the testbench's plant-mismatch
+knobs (mass, thrust, torque scales, damping) are not used here. The one exception is drag: the MPC
+model subtracts `MPC_LINEAR_DRAG_* = 0.12 N/(m/s)` from its velocity dynamics (`-2.5 m/s²` per `1 m/s`
+at `0.048 kg`), so `quad_sim.py` applies that same linear drag to the MuJoCo plant (and disables
+MuJoCo's ~40× weaker passive fluid drag) instead of letting model and plant disagree.
+
+```sh
+uv sync                                          # creates .venv with numpy, mujoco, autograd, matplotlib
+uv run python python/quad_sim.py                 # hold a setpoint, prints tracking
+uv run python python/quad_sim.py --viewer       # interactive MuJoCo viewer
+uv run python python/test_ctypes.py             # solver wrapper smoke test
+```
+
+`quad_sim.py` also takes `--target X Y Z` and `--duration S`.
+
+### AccelMPC baseline comparison
+
+Run a paper experiment, then compare its tracking metrics with the paper's reported values:
+
+- figure8: figure-eight, H=27, K=9 (paper Fig. 6 setup, footnote 3)
+```sh
+uv run python python/quad_sim.py --experiment figure8
+uv run python python/paper_metrics.py --experiment figure8
+```
+- star: constrained star 1 kHz (paper Fig. 7)
+```sh
+uv run python python/quad_sim.py --experiment star
+uv run python python/paper_metrics.py --experiment star
+```
+
 ## Future Steps
 - **Precision optimization:** Integrate Stillwater Universal (`fixpnt`, `posit`, `cfloat`, `quire`) and Vitis HLS `ap_fixed` to sweep reduced-precision representations and find the minimum bit-width that maintains closed-loop flight stability.
 - **Staged operator mapping:** Add the AccelMPC `staged` $(A, B)$ operator implementation alongside the full sparse matrix version to reduce memory footprint for resource-constrained FPGA targets.

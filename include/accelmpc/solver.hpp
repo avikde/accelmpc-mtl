@@ -78,25 +78,26 @@ template <std::size_t nh = 27, std::size_t nx = 12, std::size_t nu = 4> class Ad
 		mtl::vec::fill(y_, 0.0f);
 	}
 
-	// Run `max_iters` ADMM iterations for initial state `x0` and constant reference `(x_ref, u_ref)`.
+	// Run `max_iters` ADMM iterations for initial state `x0` and reference trajectory.
+	// x_ref holds nh+1 stages of nx values (stage-major), u_ref holds nh stages of nu values.
 	// TODO: review MTL operation dispatch to see how to write this
-	void solve(const StackVec<nx>& x0, const StackVec<nx>& x_ref, const StackVec<nu>& u_ref,
-	           std::size_t max_iters = 20) {
+	void solve(const StackVec<nx>& x0, const float* x_ref, const float* u_ref, std::size_t max_iters = 20) {
 		// Initial condition equality rows: x_0 = x0
-		MTL_TREE_DUMP(lb_, std::cout);
 		for (std::size_t i = 0; i < nx; ++i) {
 			lb_(i) = x0(i);
 			ub_(i) = x0(i);
 		}
 		// NOTE: MTL does not have vector slicing for these ^
 
-		// Linear cost vector q = -Q * x_ref, -R * u_ref
+		// Linear cost vector q = -Q * x_ref[k], -R * u_ref[k]
 		/// TODO: should these elementwise products use MTL?
 		for (std::size_t k = 0; k <= nh; ++k) {
 			const std::size_t base = k * Cfg::stage_size;
-			for (std::size_t i = 0; i < nx; ++i) q_(base + i) = -q_diag_(i) * x_ref(i);
+			const float* xr = x_ref + k * nx;
+			for (std::size_t i = 0; i < nx; ++i) q_(base + i) = -q_diag_(i) * xr[i];
 			if (k < nh) {
-				for (std::size_t j = 0; j < nu; ++j) q_(base + nx + j) = -r_diag_(j) * u_ref(j);
+				const float* ur = u_ref + k * nu;
+				for (std::size_t j = 0; j < nu; ++j) q_(base + nx + j) = -r_diag_(j) * ur[j];
 			}
 		}
 

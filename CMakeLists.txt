@@ -43,6 +43,15 @@ target_include_directories(accelmpc INTERFACE
 target_compile_features(accelmpc INTERFACE cxx_std_20)
 target_link_libraries(accelmpc INTERFACE MTL5::mtl5)
 
+option(ACCELMPC_BUILD_CTYPES "Build the C ABI shared library for Python ctypes" ON)
+if(ACCELMPC_BUILD_CTYPES)
+    add_library(accelmpc_c SHARED bindings/accelmpc_c.cpp)
+    target_link_libraries(accelmpc_c PRIVATE accelmpc::accelmpc)
+    set_target_properties(accelmpc_c PROPERTIES
+        POSITION_INDEPENDENT_CODE ON
+        OUTPUT_NAME accelmpc_c)
+endif()
+
 if(ACCELMPC_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
