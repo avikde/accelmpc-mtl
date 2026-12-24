@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Tracking metrics for a quad_sim.py CSV log, compared with AccelMPC paper Figs. 6-7.
+"""Tracking metrics for a quad_sim.py .npz log, compared with AccelMPC paper Figs. 6-7.
 
-    uv run python python/quad_sim.py --experiment fig7 --csv build/fig7.csv
-    uv run python python/paper_metrics.py build/fig7.csv --experiment fig7
+    uv run python python/quad_sim.py --experiment fig7 --out build/fig7.npz
+    uv run python python/paper_metrics.py build/fig7.npz --experiment fig7
 
 Position error is measured against the reference at each logged time. Feasible
 samples are those whose reference lies inside the state box the controller
@@ -32,14 +32,14 @@ PAPER = {
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("csv", type=Path)
+    parser.add_argument("log", type=Path)
     parser.add_argument("--experiment", choices=sorted(EXPERIMENTS), required=True)
     args = parser.parse_args()
 
     exp = EXPERIMENTS[args.experiment]
-    data = np.loadtxt(args.csv, delimiter=",", skiprows=1)
-    t = data[:, 0]
-    pos = data[:, 1:4]
+    data = np.load(args.log)
+    t = data["t"]
+    pos = data["pos"]
     ref = np.array([exp.reference(ti)[0][0:3] for ti in t])
 
     lo = exp.xy_bounds[0] - exp.xy_shift
@@ -60,12 +60,10 @@ def main():
     paper = PAPER.get(args.experiment, {})
     print(f"{args.experiment}: {len(t)} samples over {t[-1]:.2f} s, box [{lo:.3f}, {hi:.3f}] m")
     print(f"{'metric':<20}{'sim':>10}{'paper':>10}")
-    for key, value in metrics.items():
-        ref_value = paper.get(key)
-        ref_text = f"{ref_value:10.3f}" if ref_value is not None else f"{'-':>10}"
-        print(f"{key:<20}{value:10.3f}{ref_text}")
-    if "sim_rmse_cm" in paper:
-        print(f"{'paper sim RMSE (float)':<20}{'':>10}{paper['sim_rmse_cm']:10.3f}")
+    for key in {**metrics, **paper}:
+        sim = f"{metrics[key]:10.3f}" if key in metrics else f"{'-':>10}"
+        ref = f"{paper[key]:10.3f}" if key in paper else f"{'-':>10}"
+        print(f"{key:<20}{sim}{ref}")
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ through the paper's mixer, with the paper's mass.
 """
 
 import argparse
+from contextlib import nullcontext
 from pathlib import Path
 
 import mujoco
@@ -25,22 +26,18 @@ XML_PATH = HERE / "models" / "bitcraze_crazyflie_2" / "scene.xml"
 PLANT_TIMESTEP = 0.001
 
 
-def rotation(data, body_id):
-    return data.xmat[body_id].reshape(3, 3)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--duration", type=float, default=None, help="simulated seconds")
     parser.add_argument("--viewer", action="store_true", help="open the MuJoCo viewer")
-    parser.add_argument("--csv", type=Path, default=None, help="write the trajectory to this CSV")
+    parser.add_argument("--out", type=Path, default=None, help="write the trajectory to this .npz file")
     parser.add_argument("--target", type=float, nargs=3, default=[1.0, 0.0, 1.0], metavar=("X", "Y", "Z"),
                         help="position setpoint when no experiment is selected")
     parser.add_argument("--experiment", choices=sorted(EXPERIMENTS), default=None,
                         help="paper experiment (Fig. 6 or 7)")
     args = parser.parse_args()
 
-    exp: Experiment = EXPERIMENTS[args.experiment] if args.experiment else setpoint(args.target)
+    exp: Experiment = EXPERIMENTS.get(args.experiment) or setpoint(args.target)
     duration = args.duration or exp.duration
 
     model = mujoco.MjModel.from_xml_path(str(XML_PATH))
@@ -51,32 +48,34 @@ def main():
     decim = round(1.0 / (exp.control_hz * model.opt.timestep))
 
     A, B = pm.mpc_matrices()
-    mpc = AccelMpc(exp.horizon, A, B, list(exp.q), list(exp.r), rho_eq=exp.rho_eq, rho_ineq=exp.rho_ineq,
-                   solve_rate_hz=exp.control_hz)
-    mpc.set_input_bounds(*pm.input_bounds())
-    mpc.set_xy_bounds(exp.xy_bounds[0] - exp.xy_shift, exp.xy_bounds[1] - exp.xy_shift)
 
     data.qpos[0:3] = exp.start
     mujoco.mj_forward(model, data)
 
-    viewer = None
     if args.viewer:
         from mujoco import viewer as mj_viewer
 
-        viewer = mj_viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False)
-        viewer.cam.lookat[:] = np.asarray(exp.start)
-        viewer.cam.distance = 3.0
-        viewer.cam.azimuth = 90
-        viewer.cam.elevation = -10
+        viewer_cm = mj_viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False)
+    else:
+        viewer_cm = nullcontext()
 
     steps = int(duration / model.opt.timestep)
-    print_every = round(0.5 / model.opt.timestep)
     log = []
     u_abs = np.full(4, pm.U_HOVER)
     wrench_force = np.zeros(3)
     wrench_torque = np.zeros(3)
     x_ref = np.zeros(12)
-    try:
+    with AccelMpc(exp.horizon, A, B, list(exp.q), list(exp.r), rho_eq=exp.rho_eq, rho_ineq=exp.rho_ineq,
+                  solve_rate_hz=exp.control_hz) as mpc, viewer_cm as viewer:
+        mpc.set_input_bounds(*pm.input_bounds())
+        mpc.set_xy_bounds(exp.xy_bounds[0] - exp.xy_shift, exp.xy_bounds[1] - exp.xy_shift)
+
+        if viewer is not None:
+            viewer.cam.lookat[:] = np.asarray(exp.start)
+            viewer.cam.distance = 3.0
+            viewer.cam.azimuth = 90
+            viewer.cam.elevation = -10
+
         for k in range(steps):
             t = k * model.opt.timestep
             if k % decim == 0:
@@ -86,7 +85,7 @@ def main():
                 u_dev = np.asarray(mpc.solve(x, x_traj, u_traj, iters=exp.iters))
                 u_abs = np.clip(u_dev + pm.U_HOVER, 0.0, 1.0)
                 thrust, tau = pm.wrench(u_abs)
-                R = rotation(data, body_id)
+                R = data.xmat[body_id].reshape(3, 3)
                 wrench_force = R @ np.array([0.0, 0.0, thrust])
                 wrench_torque = R @ tau
                 log.append((t, *data.qpos[0:3], *u_abs))
@@ -99,25 +98,15 @@ def main():
             if viewer is not None:
                 viewer.sync()
 
-            if k % print_every == 0:
-                pos = data.qpos[0:3]
-                err = np.linalg.norm(pos - x_ref[0:3])
-                print(f"t={t:5.2f}  p=[{pos[0]: .3f} {pos[1]: .3f} {pos[2]: .3f}]  "
-                      f"|e|={err:.3f}  u=[{u_abs[0]: .3f} {u_abs[1]: .3f} {u_abs[2]: .3f} {u_abs[3]: .3f}]")
-
             if viewer is not None and not viewer.is_running():
                 break
-    finally:
-        if viewer is not None:
-            viewer.close()
-        mpc.close()
 
     final = np.linalg.norm(data.qpos[0:3] - x_ref[0:3])
     print(f"final position error: {final:.4f} m")
 
-    if args.csv is not None:
-        header = "t,px,py,pz,u0,u1,u2,u3"
-        np.savetxt(args.csv, np.asarray(log), delimiter=",", header=header, comments="")
+    if args.out is not None:
+        log = np.asarray(log)
+        np.savez(args.out, t=log[:, 0], pos=log[:, 1:4], u=log[:, 4:8])
 
 
 if __name__ == "__main__":

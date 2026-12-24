@@ -57,7 +57,7 @@ uv run python python/quad_sim.py --viewer       # interactive MuJoCo viewer
 uv run python python/test_ctypes.py             # solver wrapper smoke test
 ```
 
-`quad_sim.py` also takes `--target X Y Z`, `--duration S`, and `--csv path.csv`.
+`quad_sim.py` also takes `--target X Y Z`, `--duration S`, and `--out path.npz`.
 
 ## Future Steps
 - **Precision optimization:** Integrate Stillwater Universal (`fixpnt`, `posit`, `cfloat`, `quire`) and Vitis HLS `ap_fixed` to sweep reduced-precision representations and find the minimum bit-width that maintains closed-loop flight stability.
